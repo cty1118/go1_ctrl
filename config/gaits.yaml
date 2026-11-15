@@ -1,3 +1,4 @@
+# Owners: Member 3 (walk, trot) and Member 4 (canter, gallop). Gait parameters.
 # Leg order: FR, FL, RR, RL. Offsets are TOUCHDOWN phases (subtracted).
 # Initial development values, NOT hardware-tuned.
 gaits:
@@ -11,11 +12,14 @@ gaits:
     period: 0.6
     offset: [0.0, 0.5, 0.5, 0.0]
     duty: [0.6, 0.6, 0.6, 0.6]
+  # ---- Member 4: canter and gallop ----
+  # Canter footfall: RL -> RR+FL -> FR (diagonal middle beat). No flight phase yet
+  # (duty 0.45-0.5) until the stance controller is ready.
   canter:
     period: 0.8
-    offset: [0.3, 0.6, 0.3, 0.0]
-    duty: [0.35, 0.35, 0.35, 0.35]
+    offset: [0.6, 0.3, 0.3, 0.0]
+    duty: [0.50, 0.50, 0.50, 0.50]
   gallop:
     period: 0.7
     offset: [0.5, 0.65, 0.0, 0.15]
-    duty: [0.3, 0.3, 0.3, 0.3]
+    duty: [0.45, 0.45, 0.45, 0.45]
