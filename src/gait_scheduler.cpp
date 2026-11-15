@@ -3,6 +3,7 @@
 #include "go1_ctrl/gait_scheduler.h"
 
 #include <cmath>
+#include <cstdlib>  // LOCAL TEST HACK (Member 5): getenv
 
 namespace go1 {
 void GaitScheduler::start(GaitType g, double t) {
@@ -11,6 +12,21 @@ void GaitScheduler::start(GaitType g, double t) {
 }
 
 GaitState GaitScheduler::update(double t) {
+  // LOCAL TEST HACK (Member 5), DO NOT COMMIT: GO1_STANCE_ONLY=1 keeps all 4 feet in
+  // stance, so the gait keys run the stance controller alone (impedance stand / push test).
+  static const bool stance_only = std::getenv("GO1_STANCE_ONLY") != nullptr;
+  if (stance_only) {
+    GaitState g;
+    g.period = 0.5;
+    for (LegGait& l : g.leg) {
+      l.contact = true;
+      l.phase = 0.0;
+      l.stance_progress = 0.0;
+      l.swing_progress = 0.0;
+    }
+    return g;
+  }
+
   const double T = 0.5, duty = 0.5;
   const double offset[kNumLegs] = {0.0, 0.5, 0.5, 0.0};  // FR+RL, then FL+RR
   GaitState g;
