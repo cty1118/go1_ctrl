@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include "unitree_legged_sdk/unitree_legged_sdk.h"
 
@@ -31,7 +32,15 @@ class RealIO : public IOInterface {
       ROS_WARN("[real_io] power_protect must be 1..10, using 1");
       power_protect_ = 1;
     }
-    pnh.param("foot_force_scale", foot_force_scale_, 1.0);  // raw SDK units -> N, calibrate
+    // Foot force calibration, per foot (FR, FL, RR, RL): force [N] = scale * (raw - offset).
+    // config/foot_force.yaml, computed by scripts/evaluation/calibrate_foot_force.py.
+    // Each may be a single number (all feet) or a list of 4. Defaults: raw SDK units.
+    loadPerFoot(pnh, "foot_force_offset", 0.0, foot_force_offset_);
+    loadPerFoot(pnh, "foot_force_scale", 1.0, foot_force_scale_);
+    ROS_INFO("[real_io] foot force offset [%.1f %.1f %.1f %.1f] scale [%.4f %.4f %.4f %.4f]",
+             foot_force_offset_[0], foot_force_offset_[1], foot_force_offset_[2],
+             foot_force_offset_[3], foot_force_scale_[0], foot_force_scale_[1],
+             foot_force_scale_[2], foot_force_scale_[3]);
     udp_.InitCmdData(cmd_);
   }
 
@@ -54,7 +63,8 @@ class RealIO : public IOInterface {
                                 imu.quaternion[3]);  // SDK order is w, x, y, z
     s.gyro = Vec3(imu.gyroscope[0], imu.gyroscope[1], imu.gyroscope[2]);
     s.acc = Vec3(imu.accelerometer[0], imu.accelerometer[1], imu.accelerometer[2]);
-    for (int leg = 0; leg < kNumLegs; ++leg) s.foot_force[leg] = foot_force_scale_ * state_.footForce[leg];
+    for (int leg = 0; leg < kNumLegs; ++leg)
+      s.foot_force[leg] = foot_force_scale_[leg] * (state_.footForce[leg] - foot_force_offset_[leg]);
     s.has_ground_truth = false;  // pos/vel must come from Member 2's estimator
 
     // The robot reports a zero quaternion until the first real packet arrives.
@@ -76,21 +86,41 @@ class RealIO : public IOInterface {
     }
     safe_.PositionLimit(cmd_);
     const int ret = safe_.PowerProtect(cmd_, state_, power_protect_);
+    last_status_ = ret;
     if (ret < 0) ROS_ERROR_THROTTLE(1.0, "[real_io] PowerProtect tripped (%d)", ret);
     udp_.SetSend(cmd_);
     udp_.Send();
   }
 
   bool ready() const override { return got_packet_; }
+  int status() const override { return last_status_; }
 
  private:
+  static void loadPerFoot(ros::NodeHandle& pnh, const std::string& name, double def,
+                          Vec4& out) {
+    out.setConstant(def);
+    std::vector<double> v;
+    double x;
+    if (pnh.getParam(name, v)) {
+      if (v.size() == kNumLegs) {
+        for (int i = 0; i < kNumLegs; ++i) out[i] = v[i];
+      } else {
+        ROS_WARN("[real_io] %s must have 4 values (FR, FL, RR, RL), using %.3f", name.c_str(), def);
+      }
+    } else if (pnh.getParam(name, x)) {
+      out.setConstant(x);
+    }
+  }
+
   sdk::UDP udp_;
   sdk::Safety safe_;
   sdk::LowCmd cmd_ = {};
   sdk::LowState state_ = {};
   int power_protect_ = 1;
-  double foot_force_scale_ = 1.0;
+  Vec4 foot_force_offset_ = Vec4::Zero();
+  Vec4 foot_force_scale_ = Vec4::Ones();
   bool got_packet_ = false;
+  int last_status_ = 0;  // last PowerProtect result, for the state log
 };
 
 }  // namespace

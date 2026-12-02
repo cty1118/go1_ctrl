@@ -1,0 +1,10 @@
+# Real-robot foot force calibration, per foot (FR, FL, RR, RL), loaded by real.launch.
+#   force [N] = scale * (raw - offset)
+# raw = SDK LowState.footForce. Offset = reading with the foot in the air (robot on the rig),
+# scale from the torque-based force estimate while standing on the ground.
+# Compute with scripts/evaluation/calibrate_foot_force.py (see its header for the procedure).
+#
+# NOT CALIBRATED YET: offset 0 and scale 1 pass the raw values through unchanged, which is
+# what the calibration recordings need.
+foot_force_offset: [0.0, 0.0, 0.0, 0.0]
+foot_force_scale: [1.0, 1.0, 1.0, 1.0]

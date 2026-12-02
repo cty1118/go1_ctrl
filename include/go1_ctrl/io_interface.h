@@ -18,6 +18,9 @@ class IOInterface {
   virtual void write(const RobotCommand& c) = 0;
   // True once every required measurement has arrived at least once.
   virtual bool ready() const = 0;
+  // Status of the last write(), for the state log. RealIO: the SDK PowerProtect result
+  // (< 0 = tripped). 0 when the IO has nothing to report (SimIO).
+  virtual int status() const { return 0; }
 };
 
 std::unique_ptr<IOInterface> makeSimIO(ros::NodeHandle& nh, ros::NodeHandle& pnh);

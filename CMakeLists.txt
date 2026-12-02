@@ -53,7 +53,8 @@ add_library(go1_ctrl_core
   src/foot_planner.cpp        # Member 4
   src/stance_controller.cpp   # Member 5
   src/contact_detector.cpp    # Member 6
-  src/transition_blender.cpp) # Member 6
+  src/transition_blender.cpp  # Member 6
+  src/state_log.cpp)          # state + command log (go1_ctrl/state_log)
 add_dependencies(go1_ctrl_core ${catkin_EXPORTED_TARGETS})
 target_link_libraries(go1_ctrl_core ${catkin_LIBRARIES})
 if(GO1_WITH_SDK)

@@ -10,6 +10,8 @@
 //   sub go1_ctrl/mode_cmd  std_msgs/Int8        0 stop, 1 passive, 2 stand, 3..6 walk..gallop
 //   sub go1_ctrl/cmd_vel   geometry_msgs/Twist  body velocity command (x, y, yaw rate)
 //   pub go1_ctrl/mode      std_msgs/String      current mode / gait, latched
+//   pub go1_ctrl/state_log std_msgs/Float64MultiArray  full state + motor command, every cycle
+//   pub go1_ctrl/state_log_fields std_msgs/String  field names of state_log, latched (state_log.h)
 
 #include <atomic>
 #include <cmath>
@@ -28,6 +30,7 @@
 #include "go1_ctrl/gait_scheduler.h"
 #include "go1_ctrl/io_interface.h"
 #include "go1_ctrl/stance_controller.h"
+#include "go1_ctrl/state_log.h"
 #include "go1_ctrl/swing_controller.h"
 #include "go1_ctrl/transition_blender.h"
 
@@ -215,6 +218,16 @@ int main(int argc, char** argv) {
   ros::Publisher mode_pub = nh.advertise<std_msgs::String>("go1_ctrl/mode", 1, true);
   ros::Publisher swing_debug_pub = nh.advertise<std_msgs::Float64MultiArray>("go1_ctrl/swing_debug", 10);
 ros::Publisher gait_debug_pub = nh.advertise<std_msgs::Float64MultiArray>("go1_ctrl/gait_debug", 10);
+  // Full state + command log, every cycle in every mode (state_log.h). Large queue so a
+  // rosbag recording at 500 Hz does not drop messages.
+  ros::Publisher state_log_pub = nh.advertise<std_msgs::Float64MultiArray>("go1_ctrl/state_log", 1000);
+  ros::Publisher state_log_fields_pub = nh.advertise<std_msgs::String>("go1_ctrl/state_log_fields", 1, true);
+  {
+    std_msgs::String m;
+    m.data = stateLogFieldsCsv();
+    state_log_fields_pub.publish(m);
+  }
+  std_msgs::Float64MultiArray state_log_msg;
   // ---- wait for the first sensor data (Gazebo may still be loading) ----
   ROS_INFO("[main] waiting for sensor data (io=%s) ...", io_type.c_str());
   ros::Rate wait(50);
@@ -372,6 +385,33 @@ debug_gait_valid = true;
 
     // 6. write motor commands
     io->write(cmd);
+
+    // State + command log (after write, so io->status() is this cycle's PowerProtect result).
+    if (state_log_pub.getNumSubscribers() > 0) {
+      StateLogExtras x;
+      x.mode = static_cast<int>(fsm.mode());
+      x.gait = fsm.mode() == Mode::GAIT ? static_cast<int>(fsm.gait()) : -1;
+      x.io_status = io->status();
+      x.body = body;
+      if (debug_gait_valid) {
+        for (int leg = 0; leg < kNumLegs; ++leg) {
+          x.stance_force[leg] = stance.lastForce(leg);
+          x.scheduled_contact[leg] = debug_gait.leg[leg].contact;
+          x.detected_contact[leg] = debug_contact[leg];
+        }
+        x.i_roll = stance.integralRoll();
+        x.i_pitch = stance.integralPitch();
+      }
+      // Foot force from the joint torques (tau = J^T F, F = force of the foot on the ground).
+      const Mat3 R_log = s.quat.normalized().toRotationMatrix();
+      for (int leg = 0; leg < kNumLegs; ++leg) {
+        const Mat3 J = kin.jacobian(leg, s.legQ(leg));
+        const Vec3 F = J.transpose().colPivHouseholderQr().solve(s.tau.segment<3>(kJointsPerLeg * leg));
+        x.torque_grf[leg] = -(R_log * F);
+      }
+      fillStateLog(s, cmd, x, state_log_msg.data);
+      state_log_pub.publish(state_log_msg);
+    }
 
     std::string status = modeName(fsm.mode());
     if (fsm.mode() == Mode::GAIT) status += std::string(" ") + gaitName(fsm.gait());
