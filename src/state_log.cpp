@@ -64,6 +64,9 @@ std::vector<std::string> stateLogFields() {
   addLegNames("contact_sched", f);
   addLegNames("contact_det", f);
   for (int leg = 0; leg < kNumLegs; ++leg) addVec3Names(std::string("torque_grf_") + kLegNames[leg], f);
+  addLegNames("contact_prob", f);   // contact detector (Member 6)
+  addLegNames("contact_force", f);
+  addLegNames("contact_fault", f);
   return f;
 }
 
@@ -109,6 +112,9 @@ void fillStateLog(const RobotState& s, const RobotCommand& cmd, const StateLogEx
   for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.scheduled_contact[leg] ? 1.0 : 0.0);
   for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.detected_contact[leg] ? 1.0 : 0.0);
   for (int leg = 0; leg < kNumLegs; ++leg) addVec3(x.torque_grf[leg], out);
+  for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.contact_prob[leg]);
+  for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.contact_force[leg]);
+  for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.contact_fault[leg] ? 1.0 : 0.0);
 }
 
 }  // namespace go1

@@ -10,7 +10,10 @@
   <arg name="gui"    default="true"/>
   <arg name="paused" default="false"/>
   <arg name="hang"   default="false"/>  <!-- true = robot hangs in the air (rig test) -->
-  <arg name="cameras" default="false"/> <!-- true = keep the Go1's 6 depth cameras (slower) -->
+  <arg name="cameras" default="false"/>
+  <!-- Member 6: test noise on the foot force for the contact detector (0 = off) -->
+  <arg name="contact_noise"   default="0.0"/>  <!-- Gaussian noise std [N] -->
+  <arg name="contact_dropout" default="0.0"/>  <!-- probability per cycle that a reading is 0 --> <!-- true = keep the Go1's 6 depth cameras (slower) -->
   <arg name="rname"  value="go1"/>
 
   <param name="/use_sim_time" value="true"/>
@@ -65,5 +68,7 @@
     <rosparam command="load" file="$(find go1_ctrl)/config/gaits.yaml"/>
     <rosparam command="load" file="$(find go1_ctrl)/config/stance.yaml" ns="stance"/>
     <rosparam command="load" file="$(find go1_ctrl)/config/transition.yaml"/>
+    <param name="contact/test_noise/std" value="$(arg contact_noise)"/>
+    <param name="contact/test_noise/dropout_prob" value="$(arg contact_dropout)"/>
   </node>
 </launch>

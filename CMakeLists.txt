@@ -66,6 +66,10 @@ endif()
 add_executable(go1_ctrl_node src/main.cpp)
 target_link_libraries(go1_ctrl_node go1_ctrl_core ${catkin_LIBRARIES})
 
+# Member 6: offline replay of a recorded run through the contact detector
+add_executable(replay_contact test/replay_contact.cpp)
+target_link_libraries(replay_contact go1_ctrl_core ${catkin_LIBRARIES})
+
 add_executable(keyboard src/keyboard.cpp)
 add_dependencies(keyboard ${catkin_EXPORTED_TARGETS})
 target_link_libraries(keyboard ${catkin_LIBRARIES})
@@ -74,4 +78,10 @@ target_link_libraries(keyboard ${catkin_LIBRARIES})
 if(CATKIN_ENABLE_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_kinematics.cpp)
   catkin_add_gtest(test_kinematics test/test_kinematics.cpp)
   target_link_libraries(test_kinematics go1_ctrl_core ${catkin_LIBRARIES})
+endif()
+
+# Member 6: contact detector tests
+if(CATKIN_ENABLE_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_contact_detector.cpp)
+  catkin_add_gtest(test_contact_detector test/test_contact_detector.cpp)
+  target_link_libraries(test_contact_detector go1_ctrl_core ${catkin_LIBRARIES})
 endif()
