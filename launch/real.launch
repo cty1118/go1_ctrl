@@ -16,6 +16,7 @@
     <rosparam command="load" file="$(find go1_ctrl)/config/robot.yaml"/>
     <rosparam command="load" file="$(find go1_ctrl)/config/gaits.yaml"/>
     <rosparam command="load" file="$(find go1_ctrl)/config/stance.yaml" ns="stance"/>
+    <rosparam command="load" file="$(find go1_ctrl)/config/transition.yaml"/>
     <rosparam command="load" file="$(find go1_ctrl)/config/foot_force.yaml"/>
     <!-- Station keeping needs a body position; on hardware it comes from the drifting
          leg-odometry estimate, so it starts off. -->
