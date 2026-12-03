@@ -33,6 +33,12 @@ struct StateLogExtras {
   // Independent of the foot sensors: used to calibrate them (calibrate_foot_force.py).
   // Ignores the legs' own weight and joint friction (a few N).
   std::array<Vec3, kNumLegs> torque_grf{};
+  // Contact detector internals (Member 6, GAIT only): contact probability (force evidence
+  // combined with the schedule), the force used for the decision [N] (filtered sensor, or the
+  // torque estimate after a sensor fault) and the sensor fault flag.
+  std::array<double, kNumLegs> contact_prob{};
+  std::array<double, kNumLegs> contact_force{};
+  std::array<bool, kNumLegs> contact_fault{};
 };
 
 // Field names, in the order fillStateLog() writes them.

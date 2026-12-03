@@ -210,6 +210,7 @@ int main(int argc, char** argv) {
   SwingController swing(SwingParams(), geometry);
   StanceController stance;
   ContactDetector contact_det;
+  contact_det.setKinematics(kin);  // torque-based force for the foot sensor health check
   contact_det.loadParams(pnh);    // config/transition.yaml, contact: block (Member 6)
   TransitionBlender blender;
   blender.setDt(1.0 / rate_hz);   // blender timing runs on the control period
@@ -329,6 +330,7 @@ bool debug_gait_valid = false;
         }
         scheduler.setWalkFeedback(walkFeedback(s, kin, contact));
         const GaitState g = scheduler.update(s.t);
+        contact_det.setSchedule(g, s.t);  // used by the next cycle's contact_det.update()
         if (scheduler.walkBlocked())  // DEBUG (Member 4): Walk waiting for support
           ROS_WARN_THROTTLE(0.2, "[walk] blocked t=%.2f com_shift %.3f %.3f", s.t,
                             g.com_shift.x(), g.com_shift.y());
@@ -422,6 +424,9 @@ debug_gait_valid = true;
           x.stance_force[leg] = stance.lastForce(leg);
           x.scheduled_contact[leg] = debug_gait.leg[leg].contact;
           x.detected_contact[leg] = debug_contact[leg];
+          x.contact_prob[leg] = contact_det.probability(leg);
+          x.contact_force[leg] = contact_det.force(leg);
+          x.contact_fault[leg] = contact_det.sensorFault(leg);
         }
         x.i_roll = stance.integralRoll();
         x.i_pitch = stance.integralPitch();

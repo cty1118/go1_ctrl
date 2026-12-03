@@ -4,10 +4,42 @@
 # rejected with an error and the built-in defaults are used. The values in use are
 # printed at startup ([contact] / [transition] lines).
 
-# ContactDetector: force threshold with hysteresis.
+# ContactDetector (see include/go1_ctrl/contact_detector.h for the full pipeline).
 contact:
-  on_force: 15.0    # contact starts above this foot force [N]
-  off_force: 5.0    # and ends below this one [N]; must be < on_force
+  # Hysteresis on the foot force [N].
+  on_force: 15.0          # contact starts above this force
+  off_force: 5.0          # and ends below this one; must be < on_force
+  on_force_swing: 40.0    # start threshold in the middle of a scheduled swing (rejects scuffs/noise)
+  swing_gate_start: 0.15  # "middle of the swing" = swing progress in [start, end]
+  swing_gate_end: 0.60
+  filter_hz: 0.0          # low-pass on the foot force [Hz]; 0 = off (Gazebo's sensor is clean;
+                          # try ~50 Hz on the real robot)
+  debounce_time: 0.004    # a new contact state must hold this long [s] (2 cycles at 500 Hz)
+
+  # Contact probability (logged as contact_prob_*; the contact flag does not use it).
+  prob_force_width: 4.0   # [N] width of the logistic around (on_force + off_force) / 2
+  prior_stance: 0.9       # P(contact) from the schedule in mid-stance
+  prior_swing: 0.1        # ... in mid-swing
+  prior_edge: 0.5         # ... in the first / last 15 % of a stance or swing
+
+  # Foot sensor health check against the force from the joint torques (stance average).
+  torque_filter_hz: 10.0  # low-pass on the torque-based force [Hz]
+  fault_force: 30.0       # torques show more than this while the sensor reads < off_force ...
+  fault_stances: 3        # ... in this many stances in a row -> sensor fault (warning)
+  torque_fallback: true   # a faulty leg then uses the torque estimate, with:
+  torque_on_force: 25.0   # [N]
+  torque_off_force: 10.0  # [N]
+  # Tuned by replaying the Phase 0 recordings with one foot sensor zeroed: no false faults on
+  # the healthy runs; a dead sensor is caught in trot, walk, gallop and on canter's FL/RR
+  # (not on canter's lightly loaded FR/RL). See docs/results/member6/README.md.
+
+  # Test noise on the foot force, SIMULATION ONLY (all off). Prints a warning when on.
+  test_noise:
+    std: 0.0              # Gaussian noise [N]
+    bias: 0.0             # offset [N]
+    scale: 1.0            # gain error (1 = none)
+    dropout_prob: 0.0     # probability per cycle that a reading is 0
+
   # Real robot: foot force is in raw sensor units until config/foot_force.yaml is
   # calibrated (scripts/evaluation/calibrate_foot_force.py). Do not trust these
   # thresholds on hardware before that.
