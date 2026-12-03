@@ -10,6 +10,8 @@
 //   sub go1_ctrl/mode_cmd  std_msgs/Int8        0 stop, 1 passive, 2 stand, 3..6 walk..gallop
 //   sub go1_ctrl/cmd_vel   geometry_msgs/Twist  body velocity command (x, y, yaw rate)
 //   pub go1_ctrl/mode      std_msgs/String      current mode / gait, latched
+//   pub go1_ctrl/state_log std_msgs/Float64MultiArray  full state + motor command, every cycle
+//   pub go1_ctrl/state_log_fields std_msgs/String  field names of state_log, latched (state_log.h)
 
 #include <atomic>
 #include <cmath>
@@ -28,6 +30,7 @@
 #include "go1_ctrl/gait_scheduler.h"
 #include "go1_ctrl/io_interface.h"
 #include "go1_ctrl/stance_controller.h"
+#include "go1_ctrl/state_log.h"
 #include "go1_ctrl/swing_controller.h"
 #include "go1_ctrl/transition_blender.h"
 
@@ -197,6 +200,13 @@ int main(int argc, char** argv) {
   GaitScheduler scheduler;
   configureScheduler(pnh, scheduler);  // config/gaits.yaml
   bool scheduler_running = false;      // false until GAIT is entered (again)
+  // Heading hold: with a speed command and no turn command, steer back to the heading held
+  // since the last turn, so the robot walks straight instead of slowly curving.
+  double heading_kp = 1.0, heading_max_rate = 0.3;
+  pnh.param("heading_kp", heading_kp, heading_kp);              // [1/s]
+  pnh.param("heading_max_rate", heading_max_rate, heading_max_rate);  // [rad/s]
+  double heading_ref = 0.0;
+  bool heading_valid = false;
   SwingController swing(SwingParams(), geometry);
   StanceController stance;
   ContactDetector contact_det;
@@ -215,6 +225,16 @@ int main(int argc, char** argv) {
   ros::Publisher mode_pub = nh.advertise<std_msgs::String>("go1_ctrl/mode", 1, true);
   ros::Publisher swing_debug_pub = nh.advertise<std_msgs::Float64MultiArray>("go1_ctrl/swing_debug", 10);
 ros::Publisher gait_debug_pub = nh.advertise<std_msgs::Float64MultiArray>("go1_ctrl/gait_debug", 10);
+  // Full state + command log, every cycle in every mode (state_log.h). Large queue so a
+  // rosbag recording at 500 Hz does not drop messages.
+  ros::Publisher state_log_pub = nh.advertise<std_msgs::Float64MultiArray>("go1_ctrl/state_log", 1000);
+  ros::Publisher state_log_fields_pub = nh.advertise<std_msgs::String>("go1_ctrl/state_log_fields", 1, true);
+  {
+    std_msgs::String m;
+    m.data = stateLogFieldsCsv();
+    state_log_fields_pub.publish(m);
+  }
+  std_msgs::Float64MultiArray state_log_msg;
   // ---- wait for the first sensor data (Gazebo may still be loading) ----
   ROS_INFO("[main] waiting for sensor data (io=%s) ...", io_type.c_str());
   ros::Rate wait(50);
@@ -283,11 +303,25 @@ bool debug_gait_valid = false;
         if (!scheduler_running) {
           scheduler.start(fsm.gait(), s.t);
           scheduler_running = true;
+          heading_valid = false;
         } else if (fsm.gait() != scheduler.activeGait()) {
           if (scheduler.walkBlocked()) {
             scheduler.start(fsm.gait(), s.t);  // Walk is holding for support: switch directly
           } else if (!scheduler.transitioning()) {
             scheduler.request(fsm.gait());
+          }
+        }
+        {  // heading hold (see heading_kp above)
+          const Mat3 R = s.quat.normalized().toRotationMatrix();
+          const double yaw = std::atan2(R(1, 0), R(0, 0));
+          const bool moving = body.vel.head<2>().norm() > 1e-3;
+          if (!heading_valid || std::abs(body.yaw_rate) > 1e-3 || !moving) {
+            heading_ref = yaw;  // turning or standing still: hold whatever heading we have now
+            heading_valid = true;
+          } else {
+            const double err = std::atan2(std::sin(heading_ref - yaw), std::cos(heading_ref - yaw));
+            body.yaw_rate = std::fmax(-heading_max_rate,
+                                      std::fmin(heading_max_rate, heading_kp * err));
           }
         }
         scheduler.setWalkFeedback(walkFeedback(s, kin, contact));
@@ -303,7 +337,7 @@ bool debug_gait_valid = false;
         }
         // Walk is the slow gait: on the ground it fell at 0.25 m/s, stable up to 0.2 m/s.
         if (fsm.gait() == GaitType::WALK) {
-          const double v = body.vel.head<2>().norm(), v_max = 0.15;
+          const double v = body.vel.head<2>().norm(), v_max = 0.2;
           if (v > v_max) body.vel.head<2>() *= v_max / v;
           body.yaw_rate = std::fmax(-0.3, std::fmin(0.3, body.yaw_rate));
         }
@@ -372,6 +406,33 @@ debug_gait_valid = true;
 
     // 6. write motor commands
     io->write(cmd);
+
+    // State + command log (after write, so io->status() is this cycle's PowerProtect result).
+    if (state_log_pub.getNumSubscribers() > 0) {
+      StateLogExtras x;
+      x.mode = static_cast<int>(fsm.mode());
+      x.gait = fsm.mode() == Mode::GAIT ? static_cast<int>(fsm.gait()) : -1;
+      x.io_status = io->status();
+      x.body = body;
+      if (debug_gait_valid) {
+        for (int leg = 0; leg < kNumLegs; ++leg) {
+          x.stance_force[leg] = stance.lastForce(leg);
+          x.scheduled_contact[leg] = debug_gait.leg[leg].contact;
+          x.detected_contact[leg] = debug_contact[leg];
+        }
+        x.i_roll = stance.integralRoll();
+        x.i_pitch = stance.integralPitch();
+      }
+      // Foot force from the joint torques (tau = J^T F, F = force of the foot on the ground).
+      const Mat3 R_log = s.quat.normalized().toRotationMatrix();
+      for (int leg = 0; leg < kNumLegs; ++leg) {
+        const Mat3 J = kin.jacobian(leg, s.legQ(leg));
+        const Vec3 F = J.transpose().colPivHouseholderQr().solve(s.tau.segment<3>(kJointsPerLeg * leg));
+        x.torque_grf[leg] = -(R_log * F);
+      }
+      fillStateLog(s, cmd, x, state_log_msg.data);
+      state_log_pub.publish(state_log_msg);
+    }
 
     std::string status = modeName(fsm.mode());
     if (fsm.mode() == Mode::GAIT) status += std::string(" ") + gaitName(fsm.gait());

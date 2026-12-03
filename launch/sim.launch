@@ -1,29 +1,64 @@
 <!-- Member 1: Go1 in Gazebo + our controller.
-     roslaunch go1_ctrl sim.launch          then, in a second terminal:  rosrun go1_ctrl keyboard -->
+     roslaunch go1_ctrl sim.launch          then, in a second terminal:  rosrun go1_ctrl keyboard
+
+     world:=... picks the Gazebo world. The default, worlds/earth_realtime.world, uses a 1 ms
+     physics step so the simulation runs close to real time. For unitree_gazebo's original
+     0.2 ms step (more accurate contacts, but much slower than real time on most machines):
+       roslaunch go1_ctrl sim.launch world:=$(rospack find unitree_gazebo)/worlds/earth.world -->
 <launch>
-  <arg name="wname" default="earth"/>
-  <arg name="gui"   default="true"/>
+  <arg name="world"  default="$(find go1_ctrl)/worlds/earth_realtime.world"/>
+  <arg name="gui"    default="true"/>
   <arg name="paused" default="false"/>
-  <arg name="hang"  default="false"/>  <!-- true = robot hangs in the air (rig test) -->
+  <arg name="hang"   default="false"/>  <!-- true = robot hangs in the air (rig test) -->
+  <arg name="cameras" default="false"/> <!-- true = keep the Go1's 6 depth cameras (slower) -->
+  <arg name="rname"  value="go1"/>
 
   <param name="/use_sim_time" value="true"/>
+
+  <!-- gazebo_ros publishes /clock at 100 Hz by default. The control loop runs at 500 Hz on sim
+       time (config/fsm.yaml), so publish the clock every physics step (1 kHz) or the loop only
+       wakes up every 10 ms. -->
+  <param name="/gazebo/pub_clock_frequency" value="1000"/>
 
   <!-- Silences a harmless unitree_legged_control warning that otherwise floods gzserver's log
        and slows the simulation down ~6x (see config/rosconsole.conf). -->
   <env name="ROSCONSOLE_CONFIG_FILE" value="$(find go1_ctrl)/config/rosconsole.conf"/>
 
-  <!-- unitree_ros: world, Go1 model, joint controllers, foot contact plugin -->
-  <include file="$(find unitree_gazebo)/launch/normal.launch">
-    <arg name="rname"  value="go1"/>
-    <arg name="wname"  value="$(arg wname)"/>
-    <arg name="gui"    value="$(arg gui)"/>
-    <arg name="paused" value="$(arg paused)"/>
-    <arg name="user_debug" value="$(arg hang)"/>
+  <!-- From here to the go1_ctrl node: the same as unitree_gazebo/launch/normal.launch (world,
+       Go1 model, joint controllers, foot contact plugin), but with the world file as an argument. -->
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name"   value="$(arg world)"/>
+    <arg name="gui"          value="$(arg gui)"/>
+    <arg name="paused"       value="$(arg paused)"/>
+    <arg name="use_sim_time" value="true"/>
   </include>
+
+  <!-- go1_description's robot.xacro without its depth cameras (scripts/sim/go1_urdf.py) -->
+  <param name="robot_description"
+         command="$(find go1_ctrl)/scripts/sim/go1_urdf.py DEBUG:=$(arg hang) cameras:=$(arg cameras)"/>
+
+  <node pkg="gazebo_ros" type="spawn_model" name="urdf_spawner" respawn="false" output="screen"
+        args="-urdf -z 0.6 -model $(arg rname)_gazebo -param robot_description -unpause"/>
+
+  <rosparam file="$(find go1_description)/config/robot_control.yaml" command="load"/>
+
+  <node pkg="controller_manager" type="spawner" name="controller_spawner" respawn="false"
+        output="screen" ns="/$(arg rname)_gazebo" args="joint_state_controller
+        FL_hip_controller FL_thigh_controller FL_calf_controller
+        FR_hip_controller FR_thigh_controller FR_calf_controller
+        RL_hip_controller RL_thigh_controller RL_calf_controller
+        RR_hip_controller RR_thigh_controller RR_calf_controller "/>
+
+  <node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher"
+        respawn="false" output="screen">
+    <remap from="/joint_states" to="/$(arg rname)_gazebo/joint_states"/>
+  </node>
+
+  <param name="robot_name" value="$(arg rname)"/>
 
   <node pkg="go1_ctrl" type="go1_ctrl_node" name="go1_ctrl" output="screen">
     <param name="io" value="sim"/>
-    <param name="robot_name" value="go1"/>
+    <param name="robot_name" value="$(arg rname)"/>
     <param name="hang" value="$(arg hang)"/>
     <rosparam command="load" file="$(find go1_ctrl)/config/fsm.yaml"/>
     <rosparam command="load" file="$(find go1_ctrl)/config/robot.yaml"/>
