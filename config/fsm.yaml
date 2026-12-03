@@ -15,3 +15,8 @@ q_max: [ 1.047,  2.966, -0.837]
 tau_max: [23.7, 23.7, 35.55]  # [Nm]
 fall_angle: 1.047         # tilt that counts as a fall [rad] (60 deg)
 min_height: 0.12          # body height that counts as a fall, only with ground truth [m]
+
+# Heading hold in GAIT: with a speed command and no turn command, steer back to the heading
+# held since the last turn so the robot walks straight (yaw_rate = heading_kp * yaw error).
+heading_kp: 1.0           # [1/s]
+heading_max_rate: 0.3     # [rad/s]
