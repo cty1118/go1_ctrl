@@ -1,1 +1,20 @@
-# Owner: Member 6. Contact thresholds and transition window.
+# Owner: Member 6. Contact detection and swing/stance transition parameters.
+# Loaded into the go1_ctrl node's private namespace by sim.launch and real.launch
+# (~contact/..., ~transition/...). Values are checked at startup: an invalid block is
+# rejected with an error and the built-in defaults are used. The values in use are
+# printed at startup ([contact] / [transition] lines).
+
+# ContactDetector: force threshold with hysteresis.
+contact:
+  on_force: 15.0    # contact starts above this foot force [N]
+  off_force: 5.0    # and ends below this one [N]; must be < on_force
+  # Real robot: foot force is in raw sensor units until config/foot_force.yaml is
+  # calibrated (scripts/evaluation/calibrate_foot_force.py). Do not trust these
+  # thresholds on hardware before that.
+
+# TransitionBlender: which command (swing or stance) each leg gets around touchdown.
+transition:
+  late_window: 0.25   # late touchdown: keep swinging (reaching down) while stance progress < this
+  late_time: 0.08     # [s] ... but for at most this long without detected contact
+  early_window: 0.75  # early touchdown: switch to stance if contact is detected after this swing progress
+  ramp_time: 0.04     # [s] ramp from the swing to the stance command at touchdown; 0 = hard switch

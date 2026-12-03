@@ -42,7 +42,7 @@ struct SwingParams {
   // Only after some foot has carried load (so not on the hanging rig).
   // reach_window = 0 turns it off.
   double reach_window = 0.25;  // [stance progress]
-  double touch_force = 15.0;   // [N], same as ContactDetector::on_force
+  double touch_force = 15.0;   // [N], same as contact/on_force in config/transition.yaml
   double reach_speed = 0.3;    // [m/s]
   double reach_depth = 0.06;   // [m]
 };

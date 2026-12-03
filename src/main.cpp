@@ -210,7 +210,10 @@ int main(int argc, char** argv) {
   SwingController swing(SwingParams(), geometry);
   StanceController stance;
   ContactDetector contact_det;
+  contact_det.loadParams(pnh);    // config/transition.yaml, contact: block (Member 6)
   TransitionBlender blender;
+  blender.setDt(1.0 / rate_hz);   // blender timing runs on the control period
+  blender.loadParams(pnh);        // config/transition.yaml, transition: block (Member 6)
 
   // ---- operator inputs ----
   Inputs in;
