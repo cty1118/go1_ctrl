@@ -49,6 +49,13 @@ trap '' INT
 trap - INT
 echo "end:    $(date '+%Y-%m-%d %H:%M:%S')" >> "$RUN_DIR/notes.txt"
 
+# rosbag's recorder can still be closing the file when the command returns (it renames
+# run.bag.active to run.bag at the end). Wait up to 30 s for that before checking.
+for _ in $(seq 60); do
+  [ -s "$RUN_DIR/run.bag" ] && [ ! -e "$RUN_DIR/run.bag.active" ] && break
+  sleep 0.5
+done
+
 if [ ! -s "$RUN_DIR/run.bag" ]; then
   echo "No bag was written (rosbag may still be finishing: look for run.bag.active)."
   exit 1

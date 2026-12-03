@@ -102,7 +102,7 @@ def plot(fields, data, out_dir):
     for a in ax[:2]:
         a.legend(loc="upper right", fontsize=8)
     fig.tight_layout()
-    fig.savefig(out_dir / "overview.png", dpi=120)
+    fig.savefig(str(out_dir / "overview.png"), dpi=120)  # str(): matplotlib 2.1 (Ubuntu 18.04)
     plt.close(fig)
 
     # 2-4. per joint: angle, torque, power (one figure each, 4 legs x 3 joints)
@@ -120,7 +120,7 @@ def plot(fields, data, out_dir):
             a.set_xlabel("t [s]")
         fig.suptitle(title)
         fig.tight_layout()
-        fig.savefig(out_dir / f"{name}.png", dpi=120)
+        fig.savefig(str(out_dir / f"{name}.png"), dpi=120)
         plt.close(fig)
 
     joint_grid(
@@ -152,7 +152,7 @@ def plot(fields, data, out_dir):
     ax[0].legend(fontsize=7, loc="upper right")
     ax[-1].set_xlabel("t [s]")
     fig.tight_layout()
-    fig.savefig(out_dir / "stance_forces.png", dpi=120)
+    fig.savefig(str(out_dir / "stance_forces.png"), dpi=120)
     plt.close(fig)
 
 
