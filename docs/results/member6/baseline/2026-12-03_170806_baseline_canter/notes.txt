@@ -1,0 +1,6 @@
+label:  baseline_canter
+note:   placeholder contact detector + blender, main 8b02c37
+start:  2026-12-03 17:08:06
+branch: feature/contact-transition
+commit: 8b02c37
+end:    2026-12-03 17:09:27

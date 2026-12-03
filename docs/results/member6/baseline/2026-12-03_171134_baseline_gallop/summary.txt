@@ -1,0 +1,9 @@
+Failed to load Python extension for LZ4 support. LZ4 compression will not be available.
+Wrote /home/israel/go1_runs/member6_baseline/2026-12-03_171134_baseline_gallop/data.csv (33959 rows, 157 columns)
+33959 samples, t = 45.04 .. 113.55 s (496 Hz)
+  t =   45.04 s  -> PASSIVE
+  t =   52.48 s  -> STAND
+  t =   60.25 s  -> GAIT
+  t =  104.18 s  -> STAND
+No PowerProtect trip recorded.
+Wrote plots to /home/israel/go1_runs/member6_baseline/2026-12-03_171134_baseline_gallop/plots/

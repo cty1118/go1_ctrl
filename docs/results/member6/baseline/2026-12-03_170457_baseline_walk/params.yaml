@@ -1,0 +1,75 @@
+calf_length: 0.213
+cmd_vel_timeout: 0.5
+estimator: {gravity: 9.81, max_contact_speed: 5.0, max_dt: 0.05, max_imu_acceleration: 50.0,
+  min_contact_time: 0.008, position_time_constant: 0.06, slip_threshold: 0.12, use_ground_truth: true,
+  velocity_time_constant: 0.025}
+fall_angle: 1.047
+gaits:
+  canter:
+    duty: [0.7, 0.7, 0.7, 0.7]
+    offset: [0.6, 0.3, 0.3, 0.0]
+    period: 0.8
+  gallop:
+    duty: [0.7, 0.7, 0.7, 0.7]
+    offset: [0.5, 0.65, 0.0, 0.15]
+    period: 0.7
+  ground_walk: true
+  transition_time: 0.6
+  trot:
+    duty: [0.7, 0.7, 0.7, 0.7]
+    offset: [0.0, 0.5, 0.5, 0.0]
+    period: 0.45
+  walk:
+    duty: [0.8, 0.8, 0.8, 0.8]
+    offset: [0.0, 0.5, 0.75, 0.25]
+    period: 1.6
+hang: false
+heading_kp: 1.0
+heading_max_rate: 0.3
+hip_x: 0.1881
+hip_y: 0.04675
+hip_z: 0.0
+io: sim
+lateral_offset: 0.08
+min_height: 0.12
+passive_kd: 8.0
+q_max: [1.047, 2.966, -0.837]
+q_min: [-1.047, -0.663, -2.721]
+rate: 500.0
+robot_name: go1
+stance:
+  balance: true
+  friction: 0.6
+  fz_max: 250.0
+  fz_min: 5.0
+  gravity: 9.81
+  height: 0.33
+  hold_max: 30.0
+  i_max: 10.0
+  joint_kd: [1.5, 1.5, 1.5]
+  joint_kp: [0.0, 0.0, 0.0]
+  kd: [30.0, 30.0, 60.0]
+  kd_height: 100.0
+  kd_pitch: 6.0
+  kd_roll: 6.0
+  kd_vel_xy: 150.0
+  kd_yaw: 5.0
+  ki_pitch: 60.0
+  ki_roll: 60.0
+  kp: [300.0, 300.0, 800.0]
+  kp_com: 400.0
+  kp_height: 1000.0
+  kp_hold: 200.0
+  kp_pitch: 150.0
+  kp_roll: 150.0
+  mass: 13.1
+  reg: 0.001
+  support_force: 10.0
+  tau_max: [23.7, 23.7, 35.5]
+  w_torque: 30.0
+stand_kd: 8.0
+stand_kp: 180.0
+stand_q: [0.0, 0.67, -1.3]
+stand_time: 2.0
+tau_max: [23.7, 23.7, 35.55]
+thigh_length: 0.213
