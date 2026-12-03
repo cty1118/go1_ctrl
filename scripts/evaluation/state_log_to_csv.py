@@ -182,6 +182,55 @@ def summary(fields, data):
             print(f"    {name:9s} power {p:6.1f} W  cmd_tau {tau:6.2f} Nm  dq {dq:6.2f} rad/s")
     else:
         print("No PowerProtect trip recorded.")
+    gait_report(fields, data)
+
+
+GAITS = {0: "walk", 1: "trot", 2: "canter", 3: "gallop"}
+
+
+def gait_report(fields, data):
+    """Per GAIT segment: time upright, tilt, how it ended, and contact detection quality."""
+    col = {name: i for i, name in enumerate(fields)}
+    c = lambda name: data[:, col[name]]  # noqa: E731
+    t, mode = c("t"), c("mode").astype(int)
+    roll, pitch = roll_pitch(c("quat_w"), c("quat_x"), c("quat_y"), c("quat_z"))
+    in_gait = mode == 2
+    starts = np.flatnonzero(in_gait & ~np.r_[False, in_gait[:-1]])
+    for s in starts:
+        e = s
+        while e + 1 < len(t) and in_gait[e + 1]:
+            e += 1
+        seg = slice(s, e + 1)
+        names = sorted({GAITS.get(int(g), "?") for g in c("gait")[seg]})
+        ended = "recording ended"
+        if e + 1 < len(t):
+            nxt = mode[e + 1]
+            tilt = max(abs(roll[e]), abs(pitch[e]))
+            ended = ("FELL (tilt %.0f deg)" % tilt if nxt == 0 and tilt > 30
+                     else "-> " + MODES.get(nxt, str(nxt)))
+        print(f"\nGAIT {'/'.join(names)}: t = {t[s]:.2f} .. {t[e]:.2f} s ({t[e] - t[s]:.1f} s), {ended}")
+        print(f"  max |roll| {np.abs(roll[seg]).max():5.1f} deg, max |pitch| {np.abs(pitch[seg]).max():5.1f} deg, "
+              f"commanded speed up to {np.hypot(c('cmd_vel_x')[seg], c('cmd_vel_y')[seg]).max():.2f} m/s")
+        if "contact_sched_FR" not in col:
+            continue
+        print("  contact detection vs schedule (scheduled stance / swing):")
+        for leg in LEGS:
+            sch = c(f"contact_sched_{leg}")[seg] > 0.5
+            det = c(f"contact_det_{leg}")[seg] > 0.5
+            tt = t[seg]
+            st_ok = (det & sch).sum() / max(sch.sum(), 1)
+            sw_false = (det & ~sch).sum() / max((~sch).sum(), 1)
+            # touchdown delay: scheduled stance start -> first detected contact
+            delays = []
+            for i in np.flatnonzero(sch & ~np.r_[True, sch[:-1]]):
+                j = i
+                while j < len(sch) and sch[j] and not det[j]:
+                    j += 1
+                if j < len(sch) and sch[j]:
+                    delays.append(tt[j] - tt[i])
+            d = f"{1000 * np.median(delays):4.0f} ms" if delays else "   - "
+            print(f"    {leg}: detected in {100 * st_ok:5.1f} % of stance, falsely in {100 * sw_false:5.1f} % of swing,"
+                  f" touchdown delay {d}")
 
 
 def main():

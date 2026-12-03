@@ -129,6 +129,10 @@ void configureScheduler(ros::NodeHandle& pnh, GaitScheduler& scheduler) {
     ground_walk = false;  // feet never touch the ground on the rig
   }
   scheduler.setGroundWalk(ground_walk);
+  double walk_margin = scheduler.walkMargin();
+  pnh.param("gaits/walk_margin", walk_margin, walk_margin);
+  scheduler.setWalkMargin(walk_margin);
+  ROS_INFO("[main] walk support margin %.3f m", walk_margin);
 }
 
 // Feet, body position and orientation in the world frame for the Walk support check.

@@ -34,6 +34,9 @@ class GaitScheduler {
   // default true: missing/stale feedback holds Walk before its first lift
   
   void setGroundWalk(bool enabled) { ground_walk_ = enabled; }
+  // Walk: how far inside the support triangle the CoM must be before a leg lifts [m].
+  void setWalkMargin(double m) { walk_margin_ = m; }
+  double walkMargin() const { return walk_margin_; }
   void setTransitionTime(double seconds); // gait transition
   GaitType activeGait() const { return gait_; }
   bool transitioning() const { return pending_ || stage_ != RUN; }
@@ -61,7 +64,8 @@ class GaitScheduler {
   double cycle_ = 0, // accumilated cycle ct
 		 last_ = 0,  // time processed by scheduler
 		 blend_start_ = 0, // time when blending began
-		 transition_time_ = 0.6; // blending duration
+		 transition_time_ = 0.6, // blending duration
+		 walk_margin_ = 0.01; // Walk support margin [m], gaits/walk_margin
 
   bool started_ = false, pending_ = false, ground_walk_ = true, blocked_ = false; // state flags
   std::array<bool,4> held_{{false,false,false,false}}; // per-leg holds 

@@ -155,8 +155,8 @@ bool GaitScheduler::prepareWalk(double next,double now) {
     double len=std::hypot(edge.x(),edge.y());
     double distance=(area>0?1:-1)*cross(edge,feedback_.com-v[j])/len;
     
-	if(distance<.01) 
-		inside=false; // 1 cm inward margin
+	if(distance<walk_margin_)
+		inside=false; // inward margin, default 1 cm (gaits/walk_margin)
   }
   
   double ph=wrap(cycle_-current_.offset[leg]);

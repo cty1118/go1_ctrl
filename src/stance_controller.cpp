@@ -13,15 +13,6 @@
 namespace go1 {
 
 namespace {
-void loadVec3(ros::NodeHandle& nh, const std::string& name, Vec3& v) {
-  std::vector<double> x;
-  if (!nh.getParam(name, x)) return;
-  if (x.size() == 3)
-    v = Vec3(x[0], x[1], x[2]);
-  else
-    ROS_WARN("[stance] param %s must have 3 values, keeping the default", name.c_str());
-}
-
 // Neutral foot (x, y) under the hip, body frame, z = 0: hip joint plus the hip-to-thigh offset.
 Vec3 footUnderHip(const LegGeometry& g) {
   return Vec3(g.hipPosition_B.x(), g.hipPosition_B.y() + g.lateralOffset, 0.0);
@@ -39,35 +30,10 @@ StanceController::StanceController(const StanceParams& p)
 StanceController::StanceController() : StanceController(StanceParams(), defaultGo1Geometry()) {
   // config/stance.yaml, loaded under the controller node as ~stance/... (sim.launch)
   ros::NodeHandle nh("~stance");
-  nh.param("mass", p_.mass, p_.mass);
-  nh.param("gravity", p_.gravity, p_.gravity);
-  nh.param("height", p_.height, p_.height);
-  loadVec3(nh, "kp", p_.kp);
-  loadVec3(nh, "kd", p_.kd);
-  nh.param("kp_roll", p_.kp_roll, p_.kp_roll);
-  nh.param("kd_roll", p_.kd_roll, p_.kd_roll);
-  nh.param("kp_pitch", p_.kp_pitch, p_.kp_pitch);
-  nh.param("kd_pitch", p_.kd_pitch, p_.kd_pitch);
-  nh.param("ki_roll", p_.ki_roll, p_.ki_roll);
-  nh.param("ki_pitch", p_.ki_pitch, p_.ki_pitch);
-  nh.param("i_max", p_.i_max, p_.i_max);
-  loadVec3(nh, "joint_kp", p_.joint_kp);
-  loadVec3(nh, "joint_kd", p_.joint_kd);
-  loadVec3(nh, "tau_max", p_.tau_max);
-  nh.param("balance", p_.balance, p_.balance);
-  nh.param("kp_height", p_.kp_height, p_.kp_height);
-  nh.param("kd_height", p_.kd_height, p_.kd_height);
-  nh.param("kd_vel_xy", p_.kd_vel_xy, p_.kd_vel_xy);
-  nh.param("kp_com", p_.kp_com, p_.kp_com);
-  nh.param("kp_hold", p_.kp_hold, p_.kp_hold);
-  nh.param("hold_max", p_.hold_max, p_.hold_max);
-  nh.param("kd_yaw", p_.kd_yaw, p_.kd_yaw);
-  nh.param("w_torque", p_.w_torque, p_.w_torque);
-  nh.param("reg", p_.reg, p_.reg);
-  nh.param("friction", p_.friction, p_.friction);
-  nh.param("fz_min", p_.fz_min, p_.fz_min);
-  nh.param("fz_max", p_.fz_max, p_.fz_max);
-  nh.param("support_force", p_.support_force, p_.support_force);
+  loadStanceParams([&nh](const std::string& n, double& v) { return nh.getParam(n, v); },
+                   [&nh](const std::string& n, std::vector<double>& v) { return nh.getParam(n, v); },
+                   [&nh](const std::string& n, bool& v) { return nh.getParam(n, v); }, p_);
+  ROS_INFO("[stance] heading hold kp_yaw %.1f, velocity filter %.3f s", p_.kp_yaw, p_.vel_filter_tau);
   ROS_INFO("[stance] roll %.0f/%.1f/%.0f pitch %.0f/%.1f/%.0f (P/D/I) joint kp %.0f kd %.1f height %s",
            p_.kp_roll, p_.kd_roll, p_.ki_roll, p_.kp_pitch, p_.kd_pitch, p_.ki_pitch,
            p_.joint_kp.x(), p_.joint_kd.x(),
@@ -127,7 +93,8 @@ void StanceController::compute(const RobotState& s, const GaitState& g, const Bo
   // Attitude integral, only while at least one foot supports the body. A gap of more than
   // 0.1 s means GAIT was left and entered again: start from zero.
   const double dt = s.t - t_prev_;
-  if (!has_t_ || dt > 0.1 || dt < 0.0) {
+  const bool fresh = !has_t_ || dt > 0.1 || dt < 0.0;  // first call of a GAIT session
+  if (fresh) {
     i_roll_ = 0.0;
     i_pitch_ = 0.0;
   } else if (n_stance > 0) {
@@ -141,6 +108,27 @@ void StanceController::compute(const RobotState& s, const GaitState& g, const Bo
   // extra vertical force. Torque about x from an upward force f at y is y*f, about y it is -x*f.
   const double tau_x = -p_.kp_roll * roll - p_.kd_roll * omega_w.x() + i_roll_;
   const double tau_y = -p_.kp_pitch * pitch - p_.kd_pitch * omega_w.y() + i_pitch_;
+
+  // Heading hold. kd_yaw alone only damps the turn rate, so small asymmetries (friction,
+  // uneven load on the diagonals) slowly rotate the robot: the first real trot (Dec 3)
+  // turned ~3 deg/s. The reference starts at the heading when GAIT is entered and follows
+  // the commanded yaw rate; it is kept within yaw_err_max of the body so it cannot wind up.
+  double tau_z_hold = 0.0;
+  if (p_.kp_yaw > 0.0) {
+    if (fresh || !yaw_ref_valid_) {
+      yaw_ref_ = yaw;
+      yaw_ref_valid_ = true;
+    } else {
+      yaw_ref_ += cmd.yaw_rate * dt;
+    }
+    double e = std::remainder(yaw_ref_ - yaw, 2.0 * M_PI);
+    if (std::abs(e) > p_.yaw_err_max) {
+      e = std::copysign(p_.yaw_err_max, e);
+      yaw_ref_ = yaw + e;
+    }
+    tau_z_hold = std::max(-p_.yaw_torque_max, std::min(p_.yaw_torque_max, p_.kp_yaw * e));
+  }
+  yaw_error_ = p_.kp_yaw > 0.0 ? std::remainder(yaw_ref_ - yaw, 2.0 * M_PI) : 0.0;
   double sum_xx = 0.0, sum_yy = 0.0;
   for (int leg = 0; leg < kNumLegs; ++leg) {
     if (!g.leg[leg].contact) continue;
@@ -164,8 +152,14 @@ void StanceController::compute(const RobotState& s, const GaitState& g, const Bo
   // would bias the height estimate and take force away from the feet that are down.
   std::array<bool, kNumLegs> support{};
   int n_support = 0;
+  // Hysteresis: a supporting foot stays in support until its force drops below
+  // support_release. The real foot sensors are noisy around 10 N, and every switch between
+  // the balance force and the per-leg law was a torque step (replay of the Dec 3 trot).
+  const double release = std::min(p_.support_release, p_.support_force);
   for (int leg = 0; leg < kNumLegs; ++leg) {
-    support[leg] = g.leg[leg].contact && s.foot_force[leg] > p_.support_force;
+    const double thr = (!fresh && was_support_[leg]) ? release : p_.support_force;
+    support[leg] = g.leg[leg].contact && s.foot_force[leg] > thr;
+    was_support_[leg] = support[leg];
     if (support[leg]) ++n_support;
   }
   if (p_.balance && n_support > 0) {
@@ -183,6 +177,18 @@ void StanceController::compute(const RobotState& s, const GaitState& g, const Bo
     }
     h /= n;
     v_body /= n;
+    // Low-pass on the leg-odometry velocity. It comes from the measured joint velocities,
+    // which are noisy on the real motors, and kd_vel_xy / kd_height (150 / 100) turned that
+    // noise into 10+ Nm torque jumps every cycle (loud stance legs, first real trot Dec 3).
+    if (p_.vel_filter_tau > 0.0) {
+      if (fresh || !v_body_f_valid_) {
+        v_body_f_ = v_body;
+        v_body_f_valid_ = true;
+      } else {
+        v_body_f_ += dt / (p_.vel_filter_tau + dt) * (v_body - v_body_f_);
+      }
+      v_body = v_body_f_;
+    }
 
     // Desired net force and torque on the body (gravity compensation included).
     Eigen::Matrix<double, 6, 1> b;
@@ -205,7 +211,7 @@ void StanceController::compute(const RobotState& s, const GaitState& g, const Bo
     b << p_.kd_vel_xy * (body_vel_w.x() - v_body.x()) + p_.kp_com * com_shift_w.x(),
         p_.kd_vel_xy * (body_vel_w.y() - v_body.y()) + p_.kp_com * com_shift_w.y(),
         p_.mass * p_.gravity + p_.kp_height * (height - h) - p_.kd_height * v_body.z(),
-        tau_x, tau_y, p_.kd_yaw * (cmd.yaw_rate - omega_w.z());
+        tau_x, tau_y, p_.kd_yaw * (cmd.yaw_rate - omega_w.z()) + tau_z_hold;
     b(0) += f_hold.x();
     b(1) += f_hold.y();
 

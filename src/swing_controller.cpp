@@ -217,8 +217,21 @@ void SwingController::compute(const RobotState& s, const GaitState& g, const Bod
       foothold = R.transpose() * f_g;
     }
     foothold_[leg] = foothold;
+    // Foothold velocity for the feed-forward. The foothold follows the (noisy) body velocity
+    // and gyro every cycle, and differentiating that at 500 Hz turned sub-mm noise into
+    // ~0.4 m/s of foot velocity noise. Joint Kd (3) times that noise made 25-37 Nm torque
+    // spikes at the top of the swing on the real robot (rig tests, Dec 3). Low-pass + clamp.
     Vec3 foothold_rate = Vec3::Zero();
-    if (!new_swing && dt_leg > 0.0) foothold_rate = (foothold_[leg] - foothold_prev) / dt_leg;
+    if (new_swing) {
+      foothold_rate_f_[leg].setZero();
+    } else if (dt_leg > 0.0) {
+      const Vec3 raw_rate = (foothold_[leg] - foothold_prev) / dt_leg;
+      const double a = dt_leg / (params_.foothold_rate_tau + dt_leg);
+      foothold_rate_f_[leg] += a * (raw_rate - foothold_rate_f_[leg]);
+      foothold_rate = foothold_rate_f_[leg];
+      const double n = foothold_rate.norm();
+      if (n > params_.foothold_rate_max) foothold_rate *= params_.foothold_rate_max / n;
+    }
     const SwingTarget target = cycloidSwing(p_liftoff_[leg], foothold_[leg], params_.step_height,
                                             sp, t_swing, foothold_rate);
     target_[leg] = target;
