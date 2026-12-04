@@ -41,6 +41,7 @@ class GaitScheduler {
   // Walk liftoff check: a leg lifts only if the other three feet are in contact and the CoM
   // is at least this far inside their triangle [m] (negative: may be that far outside).
   void setWalkLiftoffMargin(double m) { liftoff_margin_ = m; }
+  double walkMargin() const { return walk_margin_; }
   void setTransitionTime(double seconds); // gait transition
   GaitType activeGait() const { return gait_; }
   bool transitioning() const { return pending_ || stage_ != RUN; }

@@ -136,6 +136,8 @@ void configureScheduler(ros::NodeHandle& pnh, GaitScheduler& scheduler) {
   double liftoff_margin = 0.01;
   pnh.param("gaits/walk_liftoff_margin", liftoff_margin, liftoff_margin);
   scheduler.setWalkLiftoffMargin(liftoff_margin);
+  ROS_INFO("[main] walk sway margin %.3f m, liftoff margin %.3f m (used when ground_walk is on)",
+           walk_margin, liftoff_margin);
 }
 
 // Feet, body position and orientation in the world frame for the Walk support check.

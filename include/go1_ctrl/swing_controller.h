@@ -21,6 +21,12 @@ struct SwingParams {
   Vec3 cart_kd = Vec3(10.0, 10.0, 10.0);
 
   double dls_lambda = 0.01;    // damping for J^-1 near singular (straight leg) poses
+
+  // Foothold velocity feed-forward (the foothold moves during the swing): low-pass time
+  // constant [s] and clamp [m/s]. Unfiltered, sensor noise differentiated at 500 Hz made
+  // the joint velocity command jump and the joint Kd turned that into torque spikes.
+  double foothold_rate_tau = 0.05;
+  double foothold_rate_max = 0.5;
   double tau_ff_limit = 10.0;  // clamp on each feedforward joint torque [Nm]
 
   // Swing duration as a fraction of the period, used only until the swing
@@ -117,6 +123,7 @@ class SwingController {
   std::array<SwingTarget, kNumLegs> target_;
   std::array<SwingTarget, kNumLegs> measured_;
   std::array<Vec3, kNumLegs> foothold_;
+  std::array<Vec3, kNumLegs> foothold_rate_f_{{Vec3::Zero(), Vec3::Zero(), Vec3::Zero(), Vec3::Zero()}};
   std::array<bool, kNumLegs> reaching_;
   std::array<Vec3, kNumLegs> reach_start_;  // body frame
   std::array<bool, kNumLegs> loaded_;  // foot has carried load since its touchdown

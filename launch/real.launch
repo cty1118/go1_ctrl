@@ -5,6 +5,18 @@
 <launch>
   <arg name="power_protect" default="1"/>  <!-- 1..10, motor power cap = level * 10 % -->
   <arg name="hang" default="true"/>         <!-- true while on the rig: Walk skips the support check -->
+  <arg name="walk_period" default="2.0"/>   <!-- [s], sim: 1.6 -->
+  <arg name="walk_margin" default="0.03"/>  <!-- CoM inside the support triangle before a lift [m], sim: 0.01 (gaits/walk_liftoff_margin) -->
+  <arg name="kp_com" default="600.0"/>      <!-- Walk CoM shift force gain [N/m], sim: 400 -->
+  <arg name="trot_period" default="0.45"/>  <!-- [s], same as sim; try 0.5-0.6 if steps are too quick -->
+  <arg name="trot_duty" default="0.7"/>     <!-- stance fraction of every leg, same as sim -->
+  <arg name="canter_period" default="0.8"/>  <!-- [s], same as sim; longer = slower steps -->
+  <arg name="gallop_period" default="0.7"/>  <!-- [s], same as sim -->
+  <!-- Stance noise fixes (first ground trot Dec 3 was loud: 13 Nm torque jumps per cycle,
+       replayed offline with scripts/evaluation/stance_replay.py). 0 turns each one off. -->
+  <arg name="vel_filter_tau" default="0.03"/>  <!-- low-pass on leg-odometry velocity [s] -->
+  <arg name="support_release" default="3.0"/>  <!-- support hysteresis: leave support below [N] -->
+  <arg name="kp_yaw" default="20.0"/>          <!-- heading hold [Nm/rad], the trot turned -3 deg/s -->
 
   <param name="/use_sim_time" value="false"/>
 
@@ -21,6 +33,22 @@
     <!-- Station keeping needs a body position; on hardware it comes from the drifting
          leg-odometry estimate, so it starts off. -->
     <param name="stance/kp_hold" value="0.0"/>
+    <!-- Real-robot walk settings (simulation keeps gaits.yaml / stance.yaml). Tune with the
+         args below, no rebuild:  roslaunch go1_ctrl real.launch walk_period:=2.4 walk_margin:=0.04
+         First real walk (Dec 2) tipped toward the lifted FL leg: the CoM was not far enough
+         inside the support triangle, so the margin, the time to shift and the shift gain go up.
+         walk_margin and kp_com only act with gaits/ground_walk: true (static walk). Since the
+         Walk fix (PR #19) gaits.yaml has ground_walk: false: no sway, no support wait. -->
+    <param name="gaits/walk/period" value="$(arg walk_period)"/>
+    <param name="gaits/walk_liftoff_margin" value="$(arg walk_margin)"/>
+    <param name="stance/kp_com" value="$(arg kp_com)"/>
+    <param name="gaits/trot/period" value="$(arg trot_period)"/>
+    <rosparam param="gaits/trot/duty" subst_value="true">[$(arg trot_duty), $(arg trot_duty), $(arg trot_duty), $(arg trot_duty)]</rosparam>
+    <param name="stance/vel_filter_tau" value="$(arg vel_filter_tau)"/>
+    <param name="stance/support_release" value="$(arg support_release)"/>
+    <param name="stance/kp_yaw" value="$(arg kp_yaw)"/>
+    <param name="gaits/canter/period" value="$(arg canter_period)"/>
+    <param name="gaits/gallop/period" value="$(arg gallop_period)"/>
     <param name="check_height" value="false"/>  <!-- no ground truth on the real robot -->
     <param name="stand_kp" value="60.0"/>       <!-- softer on hardware for the first rig tests -->
     <param name="stand_kd" value="5.0"/>
