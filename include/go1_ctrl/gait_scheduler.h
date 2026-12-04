@@ -15,6 +15,7 @@ struct WalkFeedback {
   Vec3 com = Vec3::Zero();
   Mat3 world_R_body = Mat3::Identity();
   std::array<bool, 4> contact{{false,false,false,false}};
+  Vec3 vel = Vec3::Zero();  // commanded body velocity, same frame (Walk sway planning)
   double stamp = -1;
 };
 class GaitScheduler {
@@ -34,6 +35,12 @@ class GaitScheduler {
   // default true: missing/stale feedback holds Walk before its first lift
   
   void setGroundWalk(bool enabled) { ground_walk_ = enabled; }
+  // Walk sway: the CoM target is kept this far inside the support triangle over the whole
+  // swing (ground_walk only; the liftoff check uses setWalkLiftoffMargin) [m].
+  void setWalkMargin(double m) { walk_margin_ = m; }
+  // Walk liftoff check: a leg lifts only if the other three feet are in contact and the CoM
+  // is at least this far inside their triangle [m] (negative: may be that far outside).
+  void setWalkLiftoffMargin(double m) { liftoff_margin_ = m; }
   void setTransitionTime(double seconds); // gait transition
   GaitType activeGait() const { return gait_; }
   bool transitioning() const { return pending_ || stage_ != RUN; }
@@ -63,6 +70,7 @@ class GaitScheduler {
 		 blend_start_ = 0, // time when blending began
 		 transition_time_ = 0.6; // blending duration
 
+  double walk_margin_ = 0.02, liftoff_margin_ = 0.01;
   bool started_ = false, pending_ = false, ground_walk_ = true, blocked_ = false; // state flags
   std::array<bool,4> held_{{false,false,false,false}}; // per-leg holds 
   WalkFeedback feedback_; // stored feedback/CoM ref

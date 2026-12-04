@@ -156,3 +156,50 @@ no falls, no timeouts):
 The stand-up after a gait is now level in every gait. With the late-touchdown window back at
 0.25 / 80 ms, trot is back at its Phase 2 level (max roll 0.8–1.2° while walking) and keeps
 the Phase 3 liftoff improvement (7.3–7.7 Nm).
+
+## Walk fix
+
+**Problem** (`phase4_summary.csv`, and the same in a headless re-run): the walk made only
+10–15 % of the commanded speed (0.02 m/s at 0.15 m/s). It waited for static support 40 %
+of the time and stepped at 56 % of its planned rate. The cause was the static-crawl support
+check (`gaits/ground_walk: true`):
+- **CoM target:** before every liftoff the body was pulled to the centroid of the other three
+  feet, which moved it ~6 cm forward or back and ~4 cm sideways. Lengthwise, that pull
+  anchored the body over its feet against the speed command.
+- **Waiting:** the next leg lifted only once the CoM was 1 cm inside the triangle. The stance
+  controller moves the body sideways slowly (about 0.7 s for each ~5 cm side change, twice per
+  cycle), so the walk waited at every side change.
+- **Freezing:** a support foot that lost contact for a moment froze the whole cycle, even in
+  the middle of a swing.
+
+**Changes:**
+- `ground_walk: false`. The walk runs on its own timing like the other gaits, and the balance
+  controller carries the CoM on three feet, as it does on two in trot.
+- The static mode is still there (`ground_walk: true`) and is better than before:
+  - the CoM target is sideways only, just enough to stay `walk_margin` inside the support
+    triangle over the whole swing, forward travel included;
+  - only a liftoff waits for support, and a swing is never frozen;
+  - `walk_liftoff_margin` is configurable.
+- Tests: `test/test_gait_scheduler.cpp` (4 tests). The mid-swing freeze test fails on the old
+  code.
+
+**Headless sim, same keys, 8 s per speed (vx actual / commanded, max roll):**
+
+| Command | Before | `ground_walk` true, new sway | **`ground_walk` false (new default)** |
+|---|---|---|---|
+| 0.05 m/s | 9 %, 1.4° | 2 %, 1.0° | 45 %, 1.5° |
+| 0.10 m/s | 12 %, 1.3° | 23 %, 1.0° | 76 %, 1.6° |
+| 0.15 m/s | 14 %, 2.2° | 36 %, 1.2° | 84 %, 2.1° |
+| 0.20 m/s | – | – | 89 %, 4.1° |
+| waiting for support | 37–45 % | 40–47 % | 0 % |
+
+Tried and rejected:
+- **Grouped footfalls** (duty 0.85, longer 4-leg pause before each side change): no gain
+  while waiting for support, slower without the wait.
+- **Sway without the wait:** 42–60 % of the commanded speed, and the unloaded foot moved from
+  the rear legs to the front legs.
+- **Stiffer sideways pull** (`kp_com` 1200): rocked the body onto two feet, fall.
+
+Known limitation without the wait: while a front leg swings, the CoM is on the diagonal of
+the support triangle, so the rear foot of that triangle carries little load ("lost in
+stance" RR / RL 14–25 %).

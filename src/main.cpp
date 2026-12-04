@@ -130,11 +130,17 @@ void configureScheduler(ros::NodeHandle& pnh, GaitScheduler& scheduler) {
     ground_walk = false;  // feet never touch the ground on the rig
   }
   scheduler.setGroundWalk(ground_walk);
+  double walk_margin = 0.02;   // Walk sway margin (Member 6), see gait_scheduler.h
+  pnh.param("gaits/walk_margin", walk_margin, walk_margin);
+  scheduler.setWalkMargin(walk_margin);
+  double liftoff_margin = 0.01;
+  pnh.param("gaits/walk_liftoff_margin", liftoff_margin, liftoff_margin);
+  scheduler.setWalkLiftoffMargin(liftoff_margin);
 }
 
 // Feet, body position and orientation in the world frame for the Walk support check.
 WalkFeedback walkFeedback(const RobotState& s, const Kinematics& kin,
-                          const std::array<bool, kNumLegs>& contact) {
+                          const std::array<bool, kNumLegs>& contact, const BodyCmd& body) {
   WalkFeedback f;
   const Mat3 R = s.quat.normalized().toRotationMatrix();
   for (int leg = 0; leg < kNumLegs; ++leg) {
@@ -144,6 +150,9 @@ WalkFeedback walkFeedback(const RobotState& s, const Kinematics& kin,
   f.com = s.pos;
   f.world_R_body = R;
   f.contact = contact;
+  // Commanded velocity in the world frame (heading only), for the Walk sway planning.
+  const double yaw = std::atan2(R(1, 0), R(0, 0));
+  f.vel = Eigen::AngleAxisd(yaw, Vec3::UnitZ()) * body.vel;
   f.stamp = s.t;
   return f;
 }
@@ -347,7 +356,7 @@ bool debug_gait_valid = false;
                                       std::fmin(heading_max_rate, heading_kp * err));
           }
         }
-        scheduler.setWalkFeedback(walkFeedback(s, kin, contact));
+        scheduler.setWalkFeedback(walkFeedback(s, kin, contact, body));
         GaitState g = scheduler.update(s.t);
         // Safe stop (Member 6, gait_stopper.h): zero velocity, plant every foot that is on the
         // ground, let the swinging legs land; STAND once all are planted (end of this case).

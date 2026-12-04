@@ -98,3 +98,9 @@ if(CATKIN_ENABLE_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_gait_s
   catkin_add_gtest(test_gait_stopper test/test_gait_stopper.cpp)
   target_link_libraries(test_gait_stopper go1_ctrl_core ${catkin_LIBRARIES})
 endif()
+
+# Member 6: Walk tests for the gait scheduler (Member 3's module)
+if(CATKIN_ENABLE_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_gait_scheduler.cpp)
+  catkin_add_gtest(test_gait_scheduler test/test_gait_scheduler.cpp)
+  target_link_libraries(test_gait_scheduler go1_ctrl_core ${catkin_LIBRARIES})
+endif()
