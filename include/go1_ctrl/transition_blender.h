@@ -16,7 +16,9 @@
 //  - late touchdown / bounce: scheduled stance, no detected contact, stance progress below
 //    late_window and for at most late_time -> keep the swing command, whose reach-down moves
 //    the foot towards the ground (main.cpp keeps SwingParams::reach_window = late_window and
-//    touch_force = contact/on_force). Ground recordings: trot feet land 40-90 ms late;
+//    touch_force = contact/on_force). Ground recordings: trot feet land 40-90 ms late, but
+//    a longer window (0.40 / 120 ms, Phase 3) made trot worse: the reach-down is slower than
+//    the stance command's push, so the feet landed even later;
 //  - early touchdown: scheduled swing, detected contact, swing progress above early_window
 //    -> stance command.
 //
@@ -37,8 +39,8 @@ class NodeHandle;
 namespace go1 {
 
 struct TransitionParams {
-  double late_window = 0.40;        // [stance progress, 0..1]
-  double late_time = 0.12;          // [s] longest wait for a late touchdown
+  double late_window = 0.25;        // [stance progress, 0..1]
+  double late_time = 0.08;          // [s] longest wait for a late touchdown
   double early_window = 0.75;       // [swing progress, 0..1]
   double ramp_time = 0.04;          // [s] touchdown ramp; 0 = hard switch
   double liftoff_ramp_time = 0.02;  // [s] liftoff fade; 0 = hard switch

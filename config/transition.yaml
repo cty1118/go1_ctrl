@@ -49,13 +49,23 @@ transition:
   # Late touchdown: a leg scheduled in stance without detected contact keeps the swing command
   # (reaching down) while stance progress < late_window, for at most late_time. main.cpp also
   # sets the swing controller's reach_window to late_window and touch_force to contact/on_force.
-  # Ground trot: feet land 40-90 ms late (Phase 0/2 recordings), so the old 80 ms gave up on
-  # some of them and pushed an airborne foot down with the stance command.
-  late_window: 0.40
-  late_time: 0.12      # [s]
+  # Phase 3 tried 0.40 / 0.12 s: in trot the feet then landed LATER (the swing reach-down,
+  # 0.3 m/s, is slower than the stance command's push), contact lost in stance rose from
+  # 13-15 % to 17-24 % and roll from 1.1 to 2.2 deg. Back to 0.25 / 0.08 s.
+  late_window: 0.25
+  late_time: 0.08      # [s]
   # Early touchdown: switch to stance if contact is detected after this swing progress.
   early_window: 0.75
   # Ramps [s]; 0 = hard switch.
   ramp_time: 0.04          # touchdown: swing -> stance command
   liftoff_ramp_time: 0.02  # liftoff: fade out the last stance command (was a hard switch,
                            # ~9 Nm motor torque step per liftoff in trot)
+
+# GaitStopper: safe stop (see include/go1_ctrl/gait_stopper.h). Used when fsm.yaml safe_stop
+# is true: the stop key keeps the gait running at zero speed, plants every foot on the ground,
+# lets the swinging legs land, then goes to STAND.
+stop:
+  settle_time: 0.3       # [s] all feet planted and in contact this long -> STAND
+  timeout: 1.5           # [s] go to STAND anyway after this long
+  com_ramp_time: 0.3     # [s] Walk CoM shift -> 0
+  planted_progress: 0.5  # stance progress reported for planted legs (past late_window)

@@ -23,7 +23,9 @@ Per segment:
   touchdown_jump_nm    the same within 30 ms after each detected touchdown
   fell                 1 if the run went to PASSIVE (fall / safety stop) during or right after it
 
-For a STAND segment (the stop from a gait) only duration, max roll / pitch and fell are filled.
+For a "stop" segment (Phase 4 safe stop: still GAIT, feet being planted; needs the
+`stopping` log column) and the STAND segment after a gait, only duration, max roll / pitch
+and fell are filled.
 Uses only the standard library, so it also runs under python2.
 """
 from __future__ import division, print_function
@@ -82,7 +84,10 @@ def segments(rows):
     speeds = held_speed(rows)
     for r, speed in zip(rows, speeds):
         mode = int(r["mode"])
-        if mode == GAIT:
+        if mode == GAIT and r.get("stopping", 0.0) > 0.5:
+            k = ("stop", int(r["gait"]), None)
+            last_gait = int(r["gait"])
+        elif mode == GAIT:
             k = ("gait", int(r["gait"]), speed)
             last_gait = int(r["gait"])
         elif mode == STAND and last_gait is not None:
@@ -154,7 +159,7 @@ def went_passive_after(rows, seg_rows, window=3.0):
 def summarize(run, rows):
     out = []
     for (kind, gait, speed), seg in segments(rows):
-        if seg[-1]["t"] - seg[0]["t"] < 1.0:  # passing through a speed on the way up, not a test step
+        if kind == "gait" and seg[-1]["t"] - seg[0]["t"] < 1.0:  # passing through a speed on the way up
             continue
         dur = seg[-1]["t"] - seg[0]["t"]
         rp = [roll_pitch(r["quat_w"], r["quat_x"], r["quat_y"], r["quat_z"]) for r in seg]
