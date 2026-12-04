@@ -12,6 +12,7 @@
 // target height (see joint_kp below). It resists roll, pitch and sinking directly in
 // the joints, which the force terms alone did not do strongly enough on 2 legs (trot).
 #include <array>
+#include <vector>
 #include "go1_ctrl/kinematics.h"
 #include "go1_ctrl/types.h"
 
@@ -67,17 +68,54 @@ struct StanceParams {
   double kp_hold = 200.0;     // [N/m]
   double hold_max = 30.0;     // clamp on the station-keeping force [N]
   double kd_yaw = 5.0;        // yaw torque per yaw-rate error [Nm s/rad]
+  // Heading hold: yaw torque per heading error [Nm/rad], 0 = off (rate damping only).
+  // The reference is the heading at GAIT entry, advanced by the commanded yaw rate.
+  double kp_yaw = 0.0;
+  double yaw_err_max = 0.35;     // heading error is limited to this [rad] (no wind-up)
+  double yaw_torque_max = 5.0;   // clamp on the heading-hold torque [Nm]
+  // Low-pass time constant on the leg-odometry body velocity used by kd_vel_xy and
+  // kd_height [s], 0 = off. The real joint velocities are noisy (see stance_controller.cpp).
+  double vel_filter_tau = 0.0;
   double w_torque = 10.0;     // weight of the torque rows against the force rows
   double reg = 1e-3;          // regularisation on the forces
   double friction = 0.6;      // friction coefficient for the cone clip
   double fz_min = 5.0;        // minimum normal force of a stance foot [N]
   double fz_max = 250.0;      // maximum normal force of a stance foot [N]
   double support_force = 10.0;  // a stance foot counts as support above this force [N]
+  // ... and stays support until its force drops below this [N]. >= support_force: no
+  // hysteresis (the old behaviour). Real robot: lower, the foot sensors are noisy.
+  double support_release = 10.0;
 
   // Clamp on the stance torque per joint (hip, thigh, calf) [Nm].
   // Below the motor limits in fsm.yaml; Safety clamps again after the blender.
   Vec3 tau_max = Vec3(20.0, 20.0, 30.0);
 };
+
+// Fill p from a parameter source (ROS ~stance/..., or a recorded run's params.yaml in the
+// replay tool). Each getter returns false when the parameter is not set; p keeps its value.
+template <class GetD, class GetV, class GetB>
+void loadStanceParams(GetD getd, GetV getv, GetB getb, StanceParams& p) {
+  auto d = [&](const char* n, double& v) { double x; if (getd(n, x)) v = x; };
+  auto v3 = [&](const char* n, Vec3& v) {
+    std::vector<double> x;
+    if (getv(n, x) && x.size() == 3) v = Vec3(x[0], x[1], x[2]);
+  };
+  d("mass", p.mass);           d("gravity", p.gravity);     d("height", p.height);
+  v3("kp", p.kp);              v3("kd", p.kd);
+  d("kp_roll", p.kp_roll);     d("kd_roll", p.kd_roll);     d("kp_pitch", p.kp_pitch);
+  d("kd_pitch", p.kd_pitch);   d("ki_roll", p.ki_roll);     d("ki_pitch", p.ki_pitch);
+  d("i_max", p.i_max);
+  v3("joint_kp", p.joint_kp);  v3("joint_kd", p.joint_kd);  v3("tau_max", p.tau_max);
+  bool b;
+  if (getb("balance", b)) p.balance = b;
+  d("kp_height", p.kp_height); d("kd_height", p.kd_height); d("kd_vel_xy", p.kd_vel_xy);
+  d("kp_com", p.kp_com);       d("kp_hold", p.kp_hold);     d("hold_max", p.hold_max);
+  d("kd_yaw", p.kd_yaw);       d("kp_yaw", p.kp_yaw);       d("yaw_err_max", p.yaw_err_max);
+  d("yaw_torque_max", p.yaw_torque_max);                    d("vel_filter_tau", p.vel_filter_tau);
+  d("w_torque", p.w_torque);   d("reg", p.reg);             d("friction", p.friction);
+  d("fz_min", p.fz_min);       d("fz_max", p.fz_max);       d("support_force", p.support_force);
+  d("support_release", p.support_release);
+}
 
 class StanceController {
  public:
@@ -98,6 +136,7 @@ class StanceController {
   // Current integral torques about x (roll) and y (pitch) [Nm], for debugging.
   double integralRoll() const { return i_roll_; }
   double integralPitch() const { return i_pitch_; }
+  double yawError() const { return yaw_error_; }  // heading-hold error [rad] (0 if off)
 
  private:
   StanceParams p_;
@@ -113,6 +152,12 @@ class StanceController {
   bool has_t_ = false;
   Vec3 hold_pos_ = Vec3::Zero();  // world position held while there is no command
   bool hold_valid_ = false;
+  double yaw_ref_ = 0.0;          // heading-hold reference [rad]
+  bool yaw_ref_valid_ = false;
+  double yaw_error_ = 0.0;
+  Vec3 v_body_f_ = Vec3::Zero();  // filtered leg-odometry velocity
+  bool v_body_f_valid_ = false;
+  std::array<bool, kNumLegs> was_support_{{false, false, false, false}};
 };
 
 }  // namespace go1

@@ -71,6 +71,10 @@ target_link_libraries(go1_ctrl_node go1_ctrl_core ${catkin_LIBRARIES})
 add_executable(replay_contact test/replay_contact.cpp)
 target_link_libraries(replay_contact go1_ctrl_core ${catkin_LIBRARIES})
 
+# Member 5: offline replay of the stance controller on a recorded run (stance_replay.py)
+add_executable(stance_replay src/stance_replay.cpp)
+target_link_libraries(stance_replay go1_ctrl_core ${catkin_LIBRARIES})
+
 add_executable(keyboard src/keyboard.cpp)
 add_dependencies(keyboard ${catkin_EXPORTED_TARGETS})
 target_link_libraries(keyboard ${catkin_LIBRARIES})
