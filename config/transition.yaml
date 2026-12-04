@@ -44,9 +44,18 @@ contact:
   # calibrated (scripts/evaluation/calibrate_foot_force.py). Do not trust these
   # thresholds on hardware before that.
 
-# TransitionBlender: which command (swing or stance) each leg gets around touchdown.
+# TransitionBlender (see include/go1_ctrl/transition_blender.h).
 transition:
-  late_window: 0.25   # late touchdown: keep swinging (reaching down) while stance progress < this
-  late_time: 0.08     # [s] ... but for at most this long without detected contact
-  early_window: 0.75  # early touchdown: switch to stance if contact is detected after this swing progress
-  ramp_time: 0.04     # [s] ramp from the swing to the stance command at touchdown; 0 = hard switch
+  # Late touchdown: a leg scheduled in stance without detected contact keeps the swing command
+  # (reaching down) while stance progress < late_window, for at most late_time. main.cpp also
+  # sets the swing controller's reach_window to late_window and touch_force to contact/on_force.
+  # Ground trot: feet land 40-90 ms late (Phase 0/2 recordings), so the old 80 ms gave up on
+  # some of them and pushed an airborne foot down with the stance command.
+  late_window: 0.40
+  late_time: 0.12      # [s]
+  # Early touchdown: switch to stance if contact is detected after this swing progress.
+  early_window: 0.75
+  # Ramps [s]; 0 = hard switch.
+  ramp_time: 0.04          # touchdown: swing -> stance command
+  liftoff_ramp_time: 0.02  # liftoff: fade out the last stance command (was a hard switch,
+                           # ~9 Nm motor torque step per liftoff in trot)

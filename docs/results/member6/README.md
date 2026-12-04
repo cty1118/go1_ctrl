@@ -77,4 +77,36 @@ open loop: same recorded forces, so no change in how the robot moved):
   too little weight in mid-stance for the torque check. No false fault on any healthy run.
 - Thresholds of the health check (fault 30 N, fallback 25 / 10 N) were chosen with this replay.
 
-Closed-loop simulation runs with the new detector: see below once recorded.
+**Closed-loop simulation** (`phase2_summary.csv`, recorded 2026-12-03, same protocol as the
+baseline, plus one trot run with test noise 8 N + 1 % dropouts):
+- No falls in any run, including the noisy trot.
+- Contact numbers match the baseline (trot agreement 0.77–0.85, walk 0.82–0.96, canter
+  0.82–0.95, gallop 0.79–0.95), as intended on the clean simulated sensor.
+- Noisy trot: 8.8–12.3 flips/s per leg against 7.6–9.5 clean, close to the replay's 10.4.
+  It kept walking at every speed.
+- No sensor fault was flagged in any run (also with the noise).
+- STAND after a gait, max roll: trot 0.2°, walk 1.4°, canter 14.3°, gallop 3.9°. Canter →
+  STAND still tilts the robot (Phase 4).
+- New in the summary: torque jump at liftoff / touchdown (largest one-cycle motor torque change
+  within 30 ms, median): trot ~10 / 3–5 Nm, walk ~3.5 / 3 Nm, canter ~6 / 4 Nm, gallop
+  ~5.5 / 5.5 Nm. The liftoff is a hard switch from the stance to the swing command.
+
+## Phase 3: transition blender
+
+Changes (see `include/go1_ctrl/transition_blender.h`):
+1. **Liftoff fade** (`liftoff_ramp_time` 20 ms): at liftoff the leg's last stance command is
+   faded out instead of dropped in one cycle. The held command is used because the stance
+   controller's live output for a swing leg pushes the foot down.
+2. **Late touchdown** (`late_window` 0.25 → 0.40, `late_time` 80 → 120 ms): trot feet land
+   40–90 ms late, so the old limit gave up on some of them and pushed an airborne foot down
+   with the stance command. main.cpp now sets the swing controller's reach-down window to
+   `late_window` and its touch force to `contact/on_force`, so swing and blender agree on when
+   a foot has landed.
+3. `reset()` when a gait starts, so no ramp or wait carries over from the previous gait.
+4. Blend weight per leg logged (`blend_w_*`). 11 unit tests (`test/test_transition_blender.cpp`):
+   the mixed command keeps the motor torque linear, no weight jumps under random schedules,
+   liftoff fades the held (not the live) stance command, late / early touchdown, reset.
+
+Phase 3 recordings: see `phase3_summary.csv` once recorded. Targets: liftoff jump down to
+about the touchdown level (trot ≤ 5 Nm), no added falls, roll / pitch while walking no worse
+than Phase 2.
