@@ -3,7 +3,16 @@
 # Initial development values, NOT hardware-tuned.
 gaits:
   transition_time: 0.6
-  ground_walk: true
+  # Walk support wait (Member 6, Walk fix). true = static crawl: the body sways over the
+  # triangle of the three other feet and a leg only lifts once the CoM is
+  # walk_liftoff_margin inside it with those feet in contact. On the ground the stance
+  # controller moves the body sideways too slowly for that: the walk waited 40 % of the time
+  # and made 10-35 % of the commanded speed. false = the walk runs on its own timing like
+  # the other gaits (the balance controller carries the CoM on three feet, as trot does on
+  # two): 75-87 % of the commanded speed at 0.10-0.15 m/s, roll under 3 deg, no falls.
+  ground_walk: false
+  walk_margin: 0.02          # ground_walk true: sway keeps the CoM this far inside [m]
+  walk_liftoff_margin: 0.01  # ground_walk true: CoM inside by this much at liftoff [m]
   walk:
     period: 1.6
     offset: [0.0, 0.5, 0.75, 0.25]

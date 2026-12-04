@@ -27,6 +27,29 @@ int index(GaitType g){ // convert gait into array index
 
 double cross(const Vec3& a,const Vec3& b){ // 2d cross product
 	return a.x()*b.y()-a.y()*b.x(); }
+
+// Walk sway (Member 6). Feet v[] are relative to the CoM, in the heading frame (x forward,
+// y left). The CoM moves by o0 .. o1 (from the velocity command) while the leg is in the air.
+// Gives the range [lo, hi] of SIDEWAYS offsets y for which the CoM stays at least m inside the
+// triangle over that whole motion; false if there is none.
+bool lateralRange(const Vec3 v[3], const Vec3& o0, const Vec3& o1, double m, double& lo, double& hi){
+  const double area=cross(v[1]-v[0],v[2]-v[0]);
+  if(std::abs(area)<1e-6) return false;
+  lo=-1e9; hi=1e9;
+  for(int j=0;j<3;++j){
+    const Vec3 e=v[(j+1)%3]-v[j];
+    const double len=std::hypot(e.x(),e.y());
+    const double nx=(area>0?-1:1)*e.y()/len, ny=(area>0?1:-1)*e.x()/len; // inward normal
+    for(const Vec3* o : {&o0,&o1}){
+      // inside by m:  nx (o.x - v.x) + ny (y + o.y - v.y) >= m
+      const double rhs=m-nx*(o->x()-v[j].x())-ny*(o->y()-v[j].y());
+      if(ny>1e-9) lo=std::max(lo,rhs/ny);
+      else if(ny<-1e-9) hi=std::min(hi,rhs/ny);
+      else if(rhs>0) return false;
+    }
+  }
+  return lo<=hi;
+}
 	}
 
 // gait scheduler functions (compiled defaults, replaced when config loader calls configure() )
@@ -141,8 +164,62 @@ bool GaitScheduler::prepareWalk(double next,double now) {
     v[n++]=feedback_.feet[i];
   }
   
-  Vec3 center=(v[0]+v[1]+v[2])/3.; center.z()=feedback_.com.z();
-  shift_=feedback_.world_R_body.transpose()*(center-feedback_.com);
+  // CoM target (Member 6). It used to be the centroid of the support triangle: every step
+  // the body was pulled ~6 cm forward or back and ~4 cm sideways, which held it over its
+  // feet (on the ground the walk made 10-15 % of the commanded speed and waited for support
+  // 40 % of the time). Now the body only sways SIDEWAYS, just enough to stay walk_margin_
+  // inside the triangle for the whole swing, including how far it travels forward meanwhile.
+  // While a leg swings, the target already leans towards the next triangle where both
+  // overlap (the two lifts on one side), so the 4-leg pause only has to cover side changes.
+  {
+    const Mat3& R=feedback_.world_R_body;
+    const double yaw=std::atan2(R(1,0),R(0,0));
+    const Mat3 Rz=Eigen::AngleAxisd(yaw,Vec3::UnitZ()).toRotationMatrix();
+    auto local=[&](const Vec3& p){ Vec3 q=Rz.transpose()*(p-feedback_.com); q.z()=0; return q; };
+    const Vec3 vel=feedback_.vel.allFinite() ? Vec3(Rz.transpose()*feedback_.vel) : Vec3::Zero();
+    const double T=current_.period;
+    const bool swinging=!held_[leg] && wrap(cycle_-current_.offset[leg])>=current_.duty[leg];
+
+    // offsets of the CoM over leg k's (next) swing
+    auto window=[&](int k,Vec3& o0,Vec3& o1){
+      const double ph=wrap(cycle_-current_.offset[k]);
+      const double t_lift=ph>=current_.duty[k] ? 0. : (current_.duty[k]-ph)*T;
+      const double t_end=ph>=current_.duty[k] ? (1-ph)*T : t_lift+(1-current_.duty[k])*T;
+      o0=vel*t_lift; o0.z()=0; o1=vel*t_end; o1.z()=0;
+    };
+    auto triangle=[&](int k,Vec3 tri[3]){
+      int m=0; for(int i=0;i<4;++i) if(i!=k) tri[m++]=local(feedback_.feet[i]);
+    };
+
+    Vec3 tri[3],o0,o1; double lo,hi;
+    triangle(leg,tri); window(leg,o0,o1);
+    if(lateralRange(tri,o0,o1,walk_margin_,lo,hi)){
+      double y_pref=0;  // stay where we are if that is inside
+      if(swinging){     // lean towards the next lift's triangle
+        int next=-1; double best=2;
+        for(int i=0;i<4;++i) if(i!=leg){
+          const double d=wrap(current_.duty[i]-wrap(cycle_-current_.offset[i]));
+          if(d<best){ best=d; next=i; }
+        }
+        Vec3 tn[3],n0,n1; double lo2,hi2;
+        triangle(next,tn); window(next,n0,n1);
+        if(lateralRange(tn,n0,n1,walk_margin_,lo2,hi2)) y_pref=std::max(lo2,std::min(hi2,0.));
+      }
+      shift_=Vec3(0,std::max(lo,std::min(hi,y_pref)),0);
+    } else {  // no sideways position works (e.g. a fast command): the old centroid target
+      Vec3 center=(v[0]+v[1]+v[2])/3.; center.z()=feedback_.com.z();
+      shift_=feedback_.world_R_body.transpose()*(center-feedback_.com);
+    }
+  }
+  // Only a LIFTOFF waits for support (Member 6). The checks below used to run every cycle,
+  // so a support foot that lost contact for a moment froze the whole cycle, even in the
+  // middle of a swing: the swing foot then stayed pressed into the ground at the end of its
+  // swing, unloaded the diagonal foot, which kept the freeze going (fall in the sim).
+  {
+    const double ph=wrap(cycle_-current_.offset[leg]);
+    const bool crossing=ph<current_.duty[leg] && ph+(next-cycle_)>=current_.duty[leg]-1e-12;
+    if(!crossing) return true;
+  }
   // contact check after updating shift_, so the CoM target is never stale
   for(int i=0;i<4;++i) if(i!=leg && !feedback_.contact[i]) return false;
   double area=cross(v[1]-v[0],v[2]-v[0]);
@@ -155,15 +232,12 @@ bool GaitScheduler::prepareWalk(double next,double now) {
     double len=std::hypot(edge.x(),edge.y());
     double distance=(area>0?1:-1)*cross(edge,feedback_.com-v[j])/len;
     
-	if(distance<.01) 
-		inside=false; // 1 cm inward margin
+	if(distance<liftoff_margin_) 
+		inside=false; // was a fixed 1 cm inward margin
   }
   
-  double ph=wrap(cycle_-current_.offset[leg]);
- 
- // freeze before lifting, continue publishing the target until COM is inside
-  bool crossing=ph<current_.duty[leg] && ph+(next-cycle_)>=current_.duty[leg]-1e-12;
-  return !crossing || inside;
+  // freeze before lifting, continue publishing the target until COM is inside
+  return inside;
 }
 
 void GaitScheduler::step(double dt,double now) { // advance scheduler with blending params
