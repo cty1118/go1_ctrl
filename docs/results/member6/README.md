@@ -107,6 +107,52 @@ Changes (see `include/go1_ctrl/transition_blender.h`):
    the mixed command keeps the motor torque linear, no weight jumps under random schedules,
    liftoff fades the held (not the live) stance command, late / early touchdown, reset.
 
-Phase 3 recordings: see `phase3_summary.csv` once recorded. Targets: liftoff jump down to
-about the touchdown level (trot ≤ 5 Nm), no added falls, roll / pitch while walking no worse
-than Phase 2.
+**Results** (`phase3_summary.csv` against `phase2_summary.csv`, same protocol, no falls):
+
+| Gait | Liftoff jump [Nm] P2 → P3 | Touchdown jump [Nm] | Lost in stance | Max roll while walking |
+|---|---|---|---|---|
+| Trot   | 9.3–10.5 → 7.1–7.9 | 3.3–4.8 → 5.9–6.5 | 10–17 % → **17–24 %** | 1.1–1.3° → **2.0–2.4°** |
+| Walk   | 3.1–3.7 → 1.9–2.3  | ~3 → 2.8–4.1      | 2–11 % → 3–9 %        | ~1.3° → 1.3–1.9° |
+| Canter | 5.5–6.3 → 2.9–3.3  | ~4.1 → 3.8–4.6    | similar               | 1.8–2.8° → 1.9–3.2° |
+| Gallop | 5.2–5.6 → 3.9–4.2  | 5.3–5.7 → 5.4–5.9 | similar               | 2.2–6.7° → 2.6–5.1° |
+
+- **The liftoff fade works**: the liftoff torque jump fell by 25–50 % in every gait.
+- **The longer late-touchdown window made trot worse.** Contact lost in stance moved from the
+  first 40 % of stance into 30–50 % (the feet landed later), roll doubled, touchdown jumps
+  grew. The swing reach-down lowers the foot at 0.3 m/s, slower than the stance command that
+  took over after 80 ms before, so a late foot stayed in the air longer. Walk, canter and
+  gallop were unaffected or slightly better.
+- **Decision (Phase 4 branch):** keep the fade, return `late_window` / `late_time` to
+  0.25 / 80 ms. Faster reach-down (`reach_speed`, Member 4) is the better lever for late
+  touchdowns.
+
+## Phase 4: safe stop
+
+Before, the stop key went straight to STAND: a 2 s joint interpolation from wherever the legs
+were. A leg in mid-swing dropped or dragged its foot and stance legs were moved while carrying
+the body (roll up to 14° after canter).
+
+Now (`include/go1_ctrl/gait_stopper.h`, `fsm.yaml` `safe_stop: true`) the stop key keeps the
+gait running at zero speed and plants every foot: a leg scheduled in stance with detected
+contact is held in stance from then on, a swinging leg finishes its swing and is planted when
+it lands, Walk's CoM shift ramps to zero. Once all four feet are planted and in contact for
+0.3 s the robot goes to STAND; after 1.5 s it goes anyway (warning). Key `2` still stands up at
+once; a gait key during the stop cancels it. 9 unit tests (`test/test_gait_stopper.cpp`). The
+log has `stopping` and `stop_planted_*`; the summary script reports the stop as its own
+segment ("stop").
+
+Targets: STAND roll under 5° after every gait, no timeouts, stop duration under ~0.6 s.
+
+**Results** (`phase4_summary.csv`, same protocol, each run ended with the stop key at 0.15 m/s,
+no falls, no timeouts):
+
+| Gait | Stop duration | Max roll during stop | Max roll in STAND, P3 → P4 |
+|---|---|---|---|
+| Trot   | 0.4 s | 0.8° | 4.7° → **0.3°** |
+| Walk   | 0.3 s | 0.5° | 5.2° → **1.3°** |
+| Canter | 0.6 s | 2.3° | 1.3° (14.3° in P2) → **0.2°** |
+| Gallop | 0.5 s | 2.4° | 4.6° → **1.2°** |
+
+The stand-up after a gait is now level in every gait. With the late-touchdown window back at
+0.25 / 80 ms, trot is back at its Phase 2 level (max roll 0.8–1.2° while walking) and keeps
+the Phase 3 liftoff improvement (7.3–7.7 Nm).

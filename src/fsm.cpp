@@ -18,6 +18,7 @@ const char* modeName(Mode m) {
 void FSM::request(int cmd, const RobotState& s) {
   switch (cmd) {
     case CMD_PASSIVE:
+      stop_requested_ = false;
       if (mode_ != Mode::PASSIVE) {
         mode_ = Mode::PASSIVE;
         ROS_INFO("[fsm] -> PASSIVE");
@@ -27,7 +28,14 @@ void FSM::request(int cmd, const RobotState& s) {
       if (mode_ != Mode::STAND) enterStand(s);
       break;
     case CMD_STOP:
-      if (mode_ == Mode::GAIT) enterStand(s);
+      if (mode_ != Mode::GAIT) break;
+      if (!p_.safe_stop) {
+        enterStand(s);
+      } else if (!stop_requested_) {
+        stop_requested_ = true;  // main.cpp plants the feet, then calls finishStop()
+        ROS_INFO("[fsm] stopping %s: planting all feet before STAND (key 2 = stand at once)",
+                 gaitName(gait_));
+      }
       break;
     case CMD_WALK:
     case CMD_TROT:
@@ -35,6 +43,10 @@ void FSM::request(int cmd, const RobotState& s) {
     case CMD_GALLOP: {
       const GaitType g = static_cast<GaitType>(cmd - CMD_WALK);
       if (mode_ == Mode::GAIT) {
+        if (stop_requested_) {
+          stop_requested_ = false;
+          ROS_INFO("[fsm] stop cancelled, continuing in %s", gaitName(g));
+        }
         if (g != gait_) {
           gait_ = g;
           gait_changed_ = true;
@@ -57,6 +69,7 @@ void FSM::request(int cmd, const RobotState& s) {
 }
 
 void FSM::forcePassive(const std::string& reason) {
+  stop_requested_ = false;
   if (mode_ == Mode::PASSIVE) return;
   mode_ = Mode::PASSIVE;
   ROS_ERROR("[fsm] -> PASSIVE: %s", reason.c_str());
@@ -69,6 +82,7 @@ bool FSM::takeGaitChanged() {
 }
 
 void FSM::enterStand(const RobotState& s) {
+  stop_requested_ = false;
   q_start_ = s.q;
   t_start_ = s.t;
   mode_ = Mode::STAND;

@@ -20,3 +20,7 @@ min_height: 0.12          # body height that counts as a fall, only with ground 
 # held since the last turn so the robot walks straight (yaw_rate = heading_kp * yaw error).
 heading_kp: 1.0           # [1/s]
 heading_max_rate: 0.3     # [rad/s]
+
+# Stop key (space) in GAIT: true = safe stop, plant every foot before STAND (Member 6,
+# gait_stopper.h; timing in config/transition.yaml, stop:). false = straight to STAND.
+safe_stop: true

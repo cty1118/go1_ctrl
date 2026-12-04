@@ -26,6 +26,10 @@ struct FsmParams {
   double stand_kp = 180.0;
   double stand_kd = 8.0;
   double passive_kd = 8.0;
+  // Stop key (CMD_STOP) in GAIT: true = safe stop (stay in GAIT until every foot is planted,
+  // see gait_stopper.h, Member 6), false = straight to STAND as before. CMD_STAND is always
+  // immediate.
+  bool safe_stop = true;
 };
 
 class FSM {
@@ -40,6 +44,11 @@ class FSM {
   // True once after a new gait was selected, so the scheduler can be (re)started.
   bool takeGaitChanged();
 
+  // Safe stop requested (stop key in GAIT with safe_stop). The mode stays GAIT until main.cpp
+  // calls finishStop(); a gait key cancels the stop, CMD_STAND / PASSIVE end it at once.
+  bool stopRequested() const { return stop_requested_; }
+  void finishStop(const RobotState& s) { enterStand(s); }
+
   void passiveCommand(RobotCommand& cmd) const;
   void standCommand(const RobotState& s, RobotCommand& cmd) const;
 
@@ -51,6 +60,7 @@ class FSM {
   Mode mode_ = Mode::PASSIVE;
   GaitType gait_ = GaitType::TROT;
   bool gait_changed_ = false;
+  bool stop_requested_ = false;
   Vec12 q_start_;
   double t_start_ = 0.0;
 };

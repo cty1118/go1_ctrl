@@ -134,9 +134,9 @@ TEST(TransitionBlender, NoWeightJumpsAnywhere) {
 }
 
 TEST(TransitionBlender, LateTouchdownKeepsSwingUntilLateTime) {
-  TransitionBlender b;  // late_window 0.40, late_time 0.12 s
+  TransitionBlender b;  // late_window 0.25, late_time 0.08 s
   RobotCommand out;
-  const int wait = static_cast<int>(std::round(b.params().late_time / kDt));  // 60 cycles
+  const int wait = static_cast<int>(std::round(b.params().late_time / kDt));  // 40 cycles
   for (int i = 0; i < wait - 1; ++i) {
     b.blend(sched(true, 0.1), all(false), swingCmd(), stanceCmd(), out);
     ASSERT_DOUBLE_EQ(b.weight(FR), 0.0) << "cycle " << i << ": still reaching down";

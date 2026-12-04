@@ -27,6 +27,7 @@
 #include "go1_ctrl/contact_detector.h"
 #include "go1_ctrl/estimator.h"
 #include "go1_ctrl/fsm.h"
+#include "go1_ctrl/gait_stopper.h"
 #include "go1_ctrl/gait_scheduler.h"
 #include "go1_ctrl/io_interface.h"
 #include "go1_ctrl/stance_controller.h"
@@ -166,6 +167,7 @@ int main(int argc, char** argv) {
   pnh.param("stand_kp", fp.stand_kp, fp.stand_kp);
   pnh.param("stand_kd", fp.stand_kd, fp.stand_kd);
   pnh.param("passive_kd", fp.passive_kd, fp.passive_kd);
+  pnh.param("safe_stop", fp.safe_stop, fp.safe_stop);
 
   SafetyParams sp;
   sp.q_min = paramVec3(pnh, "q_min", sp.q_min);
@@ -213,6 +215,8 @@ int main(int argc, char** argv) {
   contact_det.setKinematics(kin);  // torque-based force for the foot sensor health check
   contact_det.loadParams(pnh);    // config/transition.yaml, contact: block (Member 6)
   TransitionBlender blender;
+  GaitStopper stopper;            // safe stop (Member 6), config/transition.yaml stop: block
+  stopper.loadParams(pnh);
   blender.setDt(1.0 / rate_hz);   // blender timing runs on the control period
   blender.loadParams(pnh);        // config/transition.yaml, transition: block (Member 6)
   {
@@ -297,7 +301,10 @@ GaitState debug_gait;
 std::array<bool, kNumLegs> debug_contact{};
 bool debug_gait_valid = false;
 
-    if (fsm.mode() != Mode::GAIT) scheduler_running = false;  // next GAIT entry restarts it
+    if (fsm.mode() != Mode::GAIT) {
+      scheduler_running = false;  // next GAIT entry restarts it
+      stopper.cancel();
+    }
 
     switch (fsm.mode()) {
       case Mode::PASSIVE:
@@ -341,9 +348,19 @@ bool debug_gait_valid = false;
           }
         }
         scheduler.setWalkFeedback(walkFeedback(s, kin, contact));
-        const GaitState g = scheduler.update(s.t);
+        GaitState g = scheduler.update(s.t);
+        // Safe stop (Member 6, gait_stopper.h): zero velocity, plant every foot that is on the
+        // ground, let the swinging legs land; STAND once all are planted (end of this case).
+        if (fsm.stopRequested()) {
+          if (!stopper.active()) stopper.start(s.t);
+          body.vel.setZero();
+          body.yaw_rate = 0.0;
+          g = stopper.apply(g, contact, s.t);
+        } else if (stopper.active()) {
+          stopper.cancel();  // a gait key cancelled the stop
+        }
         contact_det.setSchedule(g, s.t);  // used by the next cycle's contact_det.update()
-        if (scheduler.walkBlocked())  // DEBUG (Member 4): Walk waiting for support
+        if (scheduler.walkBlocked() && !stopper.active())  // DEBUG (Member 4): Walk waiting for support
           ROS_WARN_THROTTLE(0.2, "[walk] blocked t=%.2f com_shift %.3f %.3f", s.t,
                             g.com_shift.x(), g.com_shift.y());
         // Walk is a static gait: while the scheduler waits for support, the body must not
@@ -385,6 +402,18 @@ debug_gait_valid = true;
         stance.compute(s, g, body, cmd_stance);
         // 5. blend at touchdown / liftoff
         blender.blend(g, contact, cmd_swing, cmd_stance, cmd);
+        if (stopper.active()) {
+          if (stopper.done()) {
+            ROS_INFO("[stop] all feet planted after %.2f s -> STAND", stopper.elapsed(s.t));
+            fsm.finishStop(s);
+            stopper.cancel();
+          } else if (stopper.timedOut(s.t)) {
+            ROS_WARN("[stop] timeout after %.1f s with %d/4 feet planted -> STAND anyway",
+                     stopper.elapsed(s.t), stopper.plantedCount());
+            fsm.finishStop(s);
+            stopper.cancel();
+          }
+        }
         break;
       }
     }
@@ -430,6 +459,7 @@ debug_gait_valid = true;
       x.mode = static_cast<int>(fsm.mode());
       x.gait = fsm.mode() == Mode::GAIT ? static_cast<int>(fsm.gait()) : -1;
       x.io_status = io->status();
+      x.stopping = stopper.active();
       x.body = body;
       if (debug_gait_valid) {
         for (int leg = 0; leg < kNumLegs; ++leg) {
@@ -440,6 +470,7 @@ debug_gait_valid = true;
           x.contact_force[leg] = contact_det.force(leg);
           x.contact_fault[leg] = contact_det.sensorFault(leg);
           x.blend_weight[leg] = blender.weight(leg);
+          x.stop_planted[leg] = stopper.active() && stopper.planted(leg);
         }
         x.i_roll = stance.integralRoll();
         x.i_pitch = stance.integralPitch();

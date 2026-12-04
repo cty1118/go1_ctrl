@@ -54,6 +54,7 @@ add_library(go1_ctrl_core
   src/stance_controller.cpp   # Member 5
   src/contact_detector.cpp    # Member 6
   src/transition_blender.cpp  # Member 6
+  src/gait_stopper.cpp        # Member 6
   src/state_log.cpp)          # state + command log (go1_ctrl/state_log)
 add_dependencies(go1_ctrl_core ${catkin_EXPORTED_TARGETS})
 target_link_libraries(go1_ctrl_core ${catkin_LIBRARIES})
@@ -90,4 +91,10 @@ endif()
 if(CATKIN_ENABLE_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_transition_blender.cpp)
   catkin_add_gtest(test_transition_blender test/test_transition_blender.cpp)
   target_link_libraries(test_transition_blender go1_ctrl_core ${catkin_LIBRARIES})
+endif()
+
+# Member 6: safe stop tests
+if(CATKIN_ENABLE_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_gait_stopper.cpp)
+  catkin_add_gtest(test_gait_stopper test/test_gait_stopper.cpp)
+  target_link_libraries(test_gait_stopper go1_ctrl_core ${catkin_LIBRARIES})
 endif()
