@@ -39,6 +39,8 @@ struct StateLogExtras {
   std::array<double, kNumLegs> contact_prob{};
   std::array<double, kNumLegs> contact_force{};
   std::array<bool, kNumLegs> contact_fault{};
+  // Transition blender stance weight (Member 6, GAIT only): 0 = swing command, 1 = stance.
+  std::array<double, kNumLegs> blend_weight{};
 };
 
 // Field names, in the order fillStateLog() writes them.

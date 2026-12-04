@@ -17,6 +17,10 @@ Per segment:
   late_td_ms_<leg>     mean delay from scheduled touchdown to detected touchdown [ms]
   flips_per_s_<leg>    detected contact changes per second (chatter if far above 2 / period)
   max_roll_deg, max_pitch_deg
+  liftoff_jump_nm      median over liftoffs of the largest one-cycle change of the motor torque
+                       (tau + kp (q_des - q) + kd (dq_des - dq), any joint of that leg) within
+                       30 ms after the scheduled liftoff, averaged over the legs
+  touchdown_jump_nm    the same within 30 ms after each detected touchdown
   fell                 1 if the run went to PASSIVE (fall / safety stop) during or right after it
 
 For a STAND segment (the stop from a gait) only duration, max roll / pitch and fell are filled.
@@ -98,6 +102,47 @@ def segments(rows):
     return segs
 
 
+JOINTS = ["hip", "thigh", "calf"]
+
+
+def motor_torque(r, leg):
+    out = []
+    for j in JOINTS:
+        k = "%s_%s" % (leg, j)
+        if "cmd_tau_" + k not in r:
+            return None
+        out.append(r["cmd_tau_" + k] + r["cmd_kp_" + k] * (r["cmd_q_" + k] - r["q_" + k])
+                   + r["cmd_kd_" + k] * (r["cmd_dq_" + k] - r["dq_" + k]))
+    return out
+
+
+def median(v):
+    v = sorted(v)
+    return v[len(v) // 2] if v else None
+
+
+def transition_jumps(seg, leg, window=0.03):
+    """Median largest one-cycle motor torque change after liftoffs and after touchdowns."""
+    tau = [motor_torque(r, leg) for r in seg]
+    if any(t is None for t in tau):
+        return None, None
+    step = [0.0] + [max(abs(a - b) for a, b in zip(tau[i], tau[i - 1])) for i in range(1, len(seg))]
+    lo, td = [], []
+    for i in range(1, len(seg)):
+        events = []
+        if seg[i - 1]["contact_sched_" + leg] > 0.5 and seg[i]["contact_sched_" + leg] < 0.5:
+            events.append(lo)
+        if seg[i - 1]["contact_det_" + leg] < 0.5 and seg[i]["contact_det_" + leg] > 0.5:
+            events.append(td)
+        for ev in events:
+            j, m = i, 0.0
+            while j < len(seg) and seg[j]["t"] - seg[i]["t"] <= window:
+                m = max(m, step[j])
+                j += 1
+            ev.append(m)
+    return median(lo), median(td)
+
+
 def went_passive_after(rows, seg_rows, window=3.0):
     t_end = seg_rows[-1]["t"]
     for r in rows:
@@ -124,6 +169,15 @@ def summarize(run, rows):
             "fell": went_passive_after(rows, seg),
         }
         if kind == "gait":
+            lo_all, td_all = [], []
+            for leg in LEGS:
+                lo, td = transition_jumps(seg, leg)
+                if lo is not None:
+                    lo_all.append(lo)
+                if td is not None:
+                    td_all.append(td)
+            row["liftoff_jump_nm"] = round(sum(lo_all) / len(lo_all), 1) if lo_all else ""
+            row["touchdown_jump_nm"] = round(sum(td_all) / len(td_all), 1) if td_all else ""
             for leg in LEGS:
                 sched = [int(r["contact_sched_" + leg]) for r in seg]
                 det = [int(r["contact_det_" + leg]) for r in seg]
@@ -169,7 +223,8 @@ def main():
     if not table:
         sys.exit("no segments found")
 
-    cols = ["run", "segment", "gait", "cmd_vx", "duration_s", "max_roll_deg", "max_pitch_deg", "fell"]
+    cols = ["run", "segment", "gait", "cmd_vx", "duration_s", "max_roll_deg", "max_pitch_deg", "fell",
+            "liftoff_jump_nm", "touchdown_jump_nm"]
     for prefix in ("agree_", "lost_", "swingc_", "late_td_ms_", "flips_per_s_"):
         cols += [prefix + leg for leg in LEGS]
     with open(args.out, "w") as f:
@@ -181,9 +236,10 @@ def main():
     for r in table:
         extra = ""
         if r["segment"] == "gait":
-            extra = "  agree %s  flips/s %s" % (
+            extra = "  agree %s  flips/s %s  jump lo/td %s/%s Nm" % (
                 "/".join(str(r["agree_" + l]) for l in LEGS),
-                "/".join(str(r["flips_per_s_" + l]) for l in LEGS))
+                "/".join(str(r["flips_per_s_" + l]) for l in LEGS),
+                r["liftoff_jump_nm"], r["touchdown_jump_nm"])
         print("%-40s %-5s %-6s vx=%-5s %6.1fs roll %5.1f pitch %5.1f fell %d%s" % (
             r["run"][:40], r["segment"], r["gait"], r["cmd_vx"], r["duration_s"],
             r["max_roll_deg"], r["max_pitch_deg"], r["fell"], extra))

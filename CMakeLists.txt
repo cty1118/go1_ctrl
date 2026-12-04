@@ -85,3 +85,9 @@ if(CATKIN_ENABLE_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_contac
   catkin_add_gtest(test_contact_detector test/test_contact_detector.cpp)
   target_link_libraries(test_contact_detector go1_ctrl_core ${catkin_LIBRARIES})
 endif()
+
+# Member 6: transition blender tests
+if(CATKIN_ENABLE_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_transition_blender.cpp)
+  catkin_add_gtest(test_transition_blender test/test_transition_blender.cpp)
+  target_link_libraries(test_transition_blender go1_ctrl_core ${catkin_LIBRARIES})
+endif()

@@ -215,6 +215,17 @@ int main(int argc, char** argv) {
   TransitionBlender blender;
   blender.setDt(1.0 / rate_hz);   // blender timing runs on the control period
   blender.loadParams(pnh);        // config/transition.yaml, transition: block (Member 6)
+  {
+    // One source of truth for touchdown (Member 6): the swing controller's late-touchdown
+    // reach-down (Member 4) runs exactly while the blender keeps a late leg on the swing
+    // command, and counts a touchdown at the detector's contact threshold.
+    SwingParams sp = swing.params();
+    sp.reach_window = blender.params().late_window;
+    sp.touch_force = contact_det.params().on_force;
+    swing.setParams(sp);
+    ROS_INFO("[main] swing reach-down window %.2f, touch force %.1f N (from transition.yaml)",
+             sp.reach_window, sp.touch_force);
+  }
 
   // ---- operator inputs ----
   Inputs in;
@@ -308,6 +319,7 @@ bool debug_gait_valid = false;
           scheduler.start(fsm.gait(), s.t);
           scheduler_running = true;
           heading_valid = false;
+          blender.reset();  // no ramp or late-touchdown wait from the previous gait
         } else if (fsm.gait() != scheduler.activeGait()) {
           if (scheduler.walkBlocked()) {
             scheduler.start(fsm.gait(), s.t);  // Walk is holding for support: switch directly
@@ -427,6 +439,7 @@ debug_gait_valid = true;
           x.contact_prob[leg] = contact_det.probability(leg);
           x.contact_force[leg] = contact_det.force(leg);
           x.contact_fault[leg] = contact_det.sensorFault(leg);
+          x.blend_weight[leg] = blender.weight(leg);
         }
         x.i_roll = stance.integralRoll();
         x.i_pitch = stance.integralPitch();

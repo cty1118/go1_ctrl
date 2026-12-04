@@ -67,6 +67,7 @@ std::vector<std::string> stateLogFields() {
   addLegNames("contact_prob", f);   // contact detector (Member 6)
   addLegNames("contact_force", f);
   addLegNames("contact_fault", f);
+  addLegNames("blend_w", f);        // transition blender (Member 6)
   return f;
 }
 
@@ -115,6 +116,7 @@ void fillStateLog(const RobotState& s, const RobotCommand& cmd, const StateLogEx
   for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.contact_prob[leg]);
   for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.contact_force[leg]);
   for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.contact_fault[leg] ? 1.0 : 0.0);
+  for (int leg = 0; leg < kNumLegs; ++leg) out.push_back(x.blend_weight[leg]);
 }
 
 }  // namespace go1
